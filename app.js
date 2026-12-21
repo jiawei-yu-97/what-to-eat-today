@@ -69,13 +69,15 @@ async function createGoogleMap(el) {
 const cities = ["Aurora", "Newmarket", "Richmond Hill"];
 const cuisines = ["chinese", "indian", "italian", "japanese", "korean", "mexican", "thai", "vietnamese"].map(x => x + "_restaurant");
 function fresh(row) {
+  if (cfg.publicIds && !("fetchedAt" in row)) return true;
   const age = Date.now() - Date.parse(row.fetchedAt);
   return age >= 0 && age < 30 * 86400000;
 }
 async function loadData() {
   const res = await fetch(cfg.dataUrl, { cache: "no-store" });
   if (!res.ok) throw new Error("No local Google Maps results. Search a city first.");
-  const { places } = await res.json();
+  const payload = await res.json();
+  const places = cfg.publicIds ? payload : payload.places;
   return { places: places.filter(fresh) };
 }
 
@@ -165,7 +167,7 @@ function mapLink(details, row) {
 
 function showResults(results) {
   els.result.replaceChildren();
-  els.summary.textContent = results.length === 3 ? "Three places to try." :
+  els.summary.textContent = results.length === 3 ? "Open Google Maps for names and current hours." :
     results.length ? `Found ${results.length} matching ${results.length === 1 ? "place" : "places"}.` :
       "No matches. Try a different area or clear a filter.";
   results.forEach(({ details, row }, index) => {
@@ -259,12 +261,17 @@ async function init() {
     els.filterPanel.hidden = !expanded;
     els.filtersToggle.setAttribute("aria-expanded", String(expanded));
   });
-  addOptions(els.city, cities);
+
   initCuisineList();
+  els.modeCircle.disabled = !googleMode;
   els.minRating.disabled = els.cost.disabled = els.cuisineAll.disabled = !googleMode;
   data = { places: [] };
   try {
     data = await loadData();
+    const available = [...new Set(data.places.map(row => row.searchCity))];
+    addOptions(els.city, available);
+    if (available.length === 1) els.city.value = available[0];
+    byId("area-label").textContent = available.join(" / ") + " · Google Maps";
     if (!data.places.length) els.status.textContent = "No current results. Refresh the local search.";
   } catch (error) {
     els.status.textContent = error.message;

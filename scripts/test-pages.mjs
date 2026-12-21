@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 
 const output = resolve(process.argv[2] ?? "dist");
 assert.deepEqual((await readdir(output, { recursive: true })).map((name) => name.replaceAll(String.fromCharCode(92), "/")).sort(), [
-  "app.js", "config.js", "index.html", "style.css",
+  "app.js", "config.js", "index.html", "shortlist.json", "style.css",
 ]);
 const html = await readFile(resolve(output, "index.html"), "utf8");
 assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1].split("?")[0]), ["config.js", "app.js"]);
@@ -14,10 +14,23 @@ assert.match(html, /app\.js\?v=[a-f0-9]{12}/);
 assert.match(html, /Content-Security-Policy" content="default-src 'none';/);
 assert.match(html, /connect-src 'self';/);
 assert.doesNotMatch(html, /googleapis|gstatic|config\.local\.js/);
-for (const name of ["app.js", "config.js", "index.html", "style.css"]) {
+for (const name of ["app.js", "config.js", "index.html", "shortlist.json", "style.css"]) {
   assert.doesNotMatch(await readFile(resolve(output, name), "utf8"), /AIza[\w-]{35}/);
 }
 
+const published = JSON.parse(await readFile(resolve(output, "shortlist.json"), "utf8"));
+if (process.argv.includes("--release")) {
+  for (const city of ["Aurora", "Newmarket", "Richmond Hill"]) {
+    assert.ok(published.filter(p => p.searchCity === city).length >= 3, "Missing results for " + city);
+  }
+}
+assert.ok(published.length >= 3);
+assert.equal(new Set(published.map(p => p.id)).size, published.length);
+for (const row of published) {
+  assert.deepEqual(Object.keys(row).sort(), ["id", "searchCity"]);
+  assert.match(row.id, /^[a-zA-Z0-9_-]{10,}$/);
+  assert.ok(["Aurora", "Newmarket", "Richmond Hill"].includes(row.searchCity));
+}
 const snapshot = { places: Array.from({ length: 4 }, (_, i) => ({
   id: "test-" + i, lat: 44 + i / 10, lng: -79, searchCity: i ? "Aurora" : "Newmarket",
   fetchedAt: new Date().toISOString()
@@ -31,8 +44,8 @@ const context = {
   URLSearchParams,
   fetch: async (url) => {
     calls.push(url);
-    assert.equal(url, "data/google-cache.json");
-    return { ok: true, json: async () => ({ places: [] }) };
+    assert.match(url, /^shortlist[.]json[?]v=[a-f0-9]{12}$/);
+    return { ok: true, json: async () => [] };
   },
 };
 runInNewContext(await readFile(resolve(output, "config.js"), "utf8"), context);

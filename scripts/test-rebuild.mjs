@@ -18,9 +18,10 @@ const rows = await search("Aurora", { WTE_ENABLE_GOOGLE: "true", GOOGLE_PLACES_S
   assert.equal(url, "https://places.googleapis.com/v1/places:searchText");
   assert.equal(JSON.parse(options.body).openNow, true);
   assert.match(JSON.parse(options.body).textQuery, /Aurora/);
-  return { ok: true, json: async () => ({ places: [place], nextPageToken: "unused" }) };
-});
-assert.equal(calls, 1);
+  return { ok: true, json: async () => ({ places: [place], nextPageToken: calls < 3 ? "page" + calls : undefined }) };
+}, async () => {});
+assert.equal(calls, 3);
+assert.equal(rows.length, 1);
 assert.deepEqual(Object.keys(rows[0]).sort(), ["fetchedAt","id","lat","lng","searchCity"]);
 
 const { purge } = await import("./purge-cache.mjs");
@@ -37,3 +38,12 @@ await purge(file, start + 30 * 86400000);
 await assert.rejects(readFile(file), { code: "ENOENT" });
 await rmdir(folder);
 console.log("Search and cache deletion tests passed.");
+
+const { reserve, daily } = await import("./quota.mjs");
+const testDir = await mkdtemp(join(tmpdir(), "quota-test-"));
+const date = new Date("2026-12-01T09:00:00Z");
+const attempts = await Promise.allSettled(Array.from({length: daily + 4}, () => reserve(testDir, date)));
+assert.equal(attempts.filter(x => x.status === "fulfilled").length, daily);
+await assert.rejects(reserve(testDir, date), /exhausted/);
+const { rm } = await import("node:fs/promises");
+await rm(testDir, {recursive:true});

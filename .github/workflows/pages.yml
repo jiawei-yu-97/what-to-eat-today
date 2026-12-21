@@ -1,4 +1,4 @@
-name: Test Google migration offline
+name: Protect quota and publish Google shortlist
 on:
   push:
     branches: [main, google-city-search]
@@ -23,5 +23,30 @@ jobs:
           node --check app.js
           node --check scripts/rebuild.mjs
           node scripts/test-rebuild.mjs
+          node scripts/quota.mjs
           node scripts/build-pages.mjs
           node scripts/test-pages.mjs
+      - if: github.ref == 'refs/heads/main'
+        run: node scripts/test-pages.mjs dist --release
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

@@ -66,3 +66,12 @@ header { z-index: 2; top: 14px; left: auto; right: 18px; }
 @media (min-width: 581px) {
   #filters-toggle { width: 170px; white-space: nowrap; font-size: .88rem; }
 }
+
+.map-wrap #map {background: radial-gradient(circle at 85% 17%,#f6b96b 0 9%,transparent 9.1%),radial-gradient(circle at 5% 90%,#bdcf99 0 19%,transparent 19.1%),#f6f0dc;}
+.map-caption {display:block;position:absolute;inset:47% auto auto 50%;transform:translate(-50%,-50%);text-align:center;width:95%;max-width:900px;color:#183c2c;background:none;padding:0;box-shadow:none;pointer-events:none}
+.map-caption strong {display:block;font:italic 600 clamp(40px,min(10vw,12vh),116px)/.94 Georgia,serif;letter-spacing:-.055em;margin:18px auto;color:#183c2c}
+.map-caption span {font:700 13px system-ui;letter-spacing:.1em;color:#91421e}
+.map-caption p {margin:6px;font-size:clamp(12px,1.5vw,17px)}
+.mode-switch input:disabled+span {opacity:.45;cursor:not-allowed}
+body:has(#mode-circle:checked) .map-caption {display:none}
+@media(max-height:560px){.map-caption p{display:none}.map-caption strong{font-size:34px;margin:6px}}

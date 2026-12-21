@@ -13,10 +13,12 @@ if (!localOverride.test(html) || !html.includes("<head>")) {
   throw new Error("Review the Pages template before publishing.");
 }
 
-for (const file of ["app.js", "style.css", "config.js"]) {
+for (const file of ["app.js", "style.css", "shortlist.json"]) {
   await copyFile(file, resolve(output, file));
 }
 
+const hash = createHash("sha256").update(await readFile("shortlist.json")).digest("hex").slice(0,12);
+await writeFile(resolve(output, "config.js"), (await readFile("config.js","utf8")).replace('data/google-cache.json', 'shortlist.json?v=' + hash).replace('googleEnabled: false', 'publicIds: true, googleEnabled: false'));
 // Change the URLs when bytes change so a new document cannot load stale assets.
 let page = html.replace(localOverride, "").replace("<head>", `<head>\n  <meta http-equiv="Content-Security-Policy" content="${policy}">`);
 for (const file of ["app.js", "style.css", "config.js"]) {
