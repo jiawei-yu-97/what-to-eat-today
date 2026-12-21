@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import {check,startOfMonth} from "./check-usage.mjs";
+assert.equal(startOfMonth(new Date("2027-01-01T07:00Z")), "2026-12-01T08:00:00.000Z");
+assert.equal(startOfMonth(new Date("2027-07-11T07:00Z")), "2027-07-01T07:00:00.000Z");
+const page = (n,nextPageToken) => ({ok:true,json:async()=>({timeSeries:[{points:[{value:{int64Value:String(n)}}]}],nextPageToken})});
+await check("test","fake",async()=>page(899));
+await assert.rejects(check("test","fake",async url=>url.searchParams.has("pageToken")?page(1):page(899,"next")),/ceiling/);
+await assert.rejects(check("test","fake",async()=>({ok:true,json:async()=>({})})),/unverified/);
+await assert.rejects(check("test",""),/identity/);
+console.log("Monitoring threshold and missing-data tests passed.");

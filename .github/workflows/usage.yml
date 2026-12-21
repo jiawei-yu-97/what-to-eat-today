@@ -1,0 +1,38 @@
+name: Hourly Places usage
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/usage.yml', 'scripts/check-usage.mjs', 'scripts/test-usage.mjs']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  usage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/test-usage.mjs
+      - name: Require read-only Monitoring access
+        env:
+          PROVIDER: ${{ vars.MONITORING_PROVIDER }}
+        run: |
+          test -n "$PROVIDER" || { echo "::error::Monitoring identity not connected. Usage unknown."; exit 1; }
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.MONITORING_PROVIDER }}
+          service_account: ${{ vars.MONITORING_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/monitoring.read
+          create_credentials_file: false
+      - run: node scripts/check-usage.mjs
+        env:
+          PROJECT: ${{ vars.MONITORING_PROJECT }}
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
