@@ -12,7 +12,7 @@ if (!localOverride.test(html) || !html.includes("<head>")) {
   throw new Error("Review the Pages template before publishing.");
 }
 await writeFile(resolve(output, "index.html"), html.replace(localOverride, "").replace("<head>", `<head>\n  <meta http-equiv="Content-Security-Policy" content="${policy}">`));
-await writeFile(resolve(output, "config.js"), 'window.WTE_CONFIG = Object.freeze({ googleEnabled: false, demoDataUrl: "data/demo.json", maxRadiusMeters: 20000, defaultRadiusMeters: 2000, center: { lat: 43.6532, lng: -79.3832 } });\n');
-for (const file of ["app.js", "style.css", "data/demo.json"]) {
+await writeFile(resolve(output, "config.js"), 'window.WTE_CONFIG = Object.freeze({ googleEnabled: false, osmDataUrl: "data/osm-restaurants.json", maxRadiusMeters: 20000, defaultRadiusMeters: 2000, center: { lat: 43.8847, lng: -79.4403 } });\n');
+for (const file of ["app.js", "style.css", "data/osm-restaurants.json"]) {
   await copyFile(file, resolve(output, file));
 }

@@ -5,3 +5,4 @@ data/restaurants.json
 .DS_Store
 data/place-ids.json
 /dist/
+/dist-preview/

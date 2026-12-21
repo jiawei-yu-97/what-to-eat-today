@@ -6,10 +6,11 @@ window.WTE_CONFIG = {
   mapsApiKey: "",
   // Built by scripts/rebuild.mjs. With no key above, the app uses demoDataUrl instead.
   dataUrl: "data/restaurants.json",
+  osmDataUrl: "data/osm-restaurants.json",
   demoDataUrl: "data/demo.json",
   maxRadiusMeters: 20000,
   defaultRadiusMeters: 2000,
   // Stop after this many detail lookups per pick, to protect the free allowance.
   maxDetailLookupsPerPick: 10,
-  center: { lat: 43.6532, lng: -79.3832 },
+  center: { lat: 43.8847, lng: -79.4403 },
 };

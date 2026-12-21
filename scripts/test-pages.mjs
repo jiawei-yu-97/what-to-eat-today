@@ -6,16 +6,23 @@ import { runInNewContext } from "node:vm";
 
 const output = resolve(process.argv[2] ?? "dist");
 assert.deepEqual((await readdir(output, { recursive: true })).map((name) => name.replaceAll(String.fromCharCode(92), "/")).sort(), [
-  "app.js", "config.js", "data", "data/demo.json", "index.html", "style.css",
+  "app.js", "config.js", "data", "data/osm-restaurants.json", "index.html", "style.css",
 ]);
 const html = await readFile(resolve(output, "index.html"), "utf8");
 assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]), ["config.js", "app.js"]);
 assert.match(html, /Content-Security-Policy" content="default-src 'none';/);
 assert.match(html, /connect-src 'self';/);
 assert.doesNotMatch(html, /googleapis|gstatic|config\.local\.js/);
-for (const name of ["app.js", "config.js", "data/demo.json", "index.html", "style.css"]) {
+for (const name of ["app.js", "config.js", "data/osm-restaurants.json", "index.html", "style.css"]) {
   assert.doesNotMatch(await readFile(resolve(output, name), "utf8"), /AIza[\w-]{35}/);
 }
+
+const snapshot = JSON.parse(await readFile(resolve(output, "data/osm-restaurants.json"), "utf8"));
+assert.equal(snapshot.license, "ODbL-1.0");
+assert.deepEqual([...new Set(snapshot.places.map((row) => row.City))].sort(), ["Aurora", "Newmarket", "Richmond Hill"]);
+assert.equal(new Set(snapshot.places.map((row) => row.id)).size, snapshot.places.length);
+assert.ok(snapshot.places.every((row) => snapshot.details[row.id]?.name && Number.isFinite(row.lat) && Number.isFinite(row.lng)));
+assert.doesNotMatch(html, /open-at|opening hours/i);
 
 const calls = [];
 const context = {
@@ -25,18 +32,19 @@ const context = {
   URLSearchParams,
   fetch: async (url) => {
     calls.push(url);
-    assert.equal(url, "data/demo.json");
-    return { json: async () => ({ places: [] }) };
+    assert.equal(url, "data/osm-restaurants.json");
+    return { ok: true, json: async () => ({ places: [] }) };
   },
 };
 runInNewContext(await readFile(resolve(output, "config.js"), "utf8"), context);
 assert.equal(context.window.WTE_CONFIG.googleEnabled, false);
 assert.equal(context.window.WTE_CONFIG.mapsApiKey, undefined);
 const app = await readFile(resolve(output, "app.js"), "utf8");
+assert.doesNotMatch(app, /regularOpeningHours|currentOpeningHours|isOpenAt/);
 assert.match(app, /\binit\(\);\s*$/);
 const selectedData = await runInNewContext(app.replace(/\binit\(\);\s*$/, "loadData()"), context);
-assert.equal(selectedData.demo, true);
-assert.deepEqual(calls, ["data/demo.json"]);
+assert.equal(selectedData.places.length, 0);
+assert.deepEqual(calls, ["data/osm-restaurants.json"]);
 
 for (const args of [[], ["--count-only"]]) {
   const result = spawnSync(process.execPath, [
@@ -50,4 +58,4 @@ for (const args of [[], ["--count-only"]]) {
   assert.match(result.stderr, /Google requests disabled. No data was fetched./);
   assert.doesNotMatch(result.stderr, /Unexpected network request/);
 }
-console.log("Pages allowlist, CSP, demo mode, and both rebuild guards passed.");
+console.log("Pages allowlist, CSP, offline data, and both rebuild guards passed.");

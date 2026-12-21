@@ -1,28 +1,23 @@
 "use strict";
 
 const cfg = window.WTE_CONFIG;
-// Demo mode uses made-up restaurants on an OpenStreetMap map, so it needs no Google key.
-// Google's terms do not allow showing Google place data on a non-Google map, so real data
-// always uses the Google map.
-let demoMode = cfg.googleEnabled !== true || !cfg.mapsApiKey || new URLSearchParams(location.search).has("demo");
-
+let googleMode = cfg.googleEnabled === true && Boolean(cfg.mapsApiKey) && !new URLSearchParams(location.search).has("demo");
+const byId = (id) => document.getElementById(id);
 const els = {
-  badge: document.getElementById("mode-badge"),
-  radius: document.getElementById("radius"),
-  radiusLabel: document.getElementById("radius-label"),
-  minRating: document.getElementById("min-rating"),
-  cuisine: document.getElementById("cuisine"),
-  city: document.getElementById("city"),
-  openAt: document.getElementById("open-at"),
-  count: document.getElementById("candidate-count"),
-  pick: document.getElementById("pick"),
-  result: document.getElementById("result"),
+  badge: byId("mode-badge"), radius: byId("radius"), radiusLabel: byId("radius-label"),
+  minRating: byId("min-rating"), city: byId("city"), cuisine: byId("cuisine"), cost: byId("cost-range"),
+  modeCity: byId("mode-city"), modeCircle: byId("mode-circle"), cityControl: byId("city-control"),
+  circleControl: byId("circle-control"), count: byId("candidate-count"), pick: byId("pick"),
+  status: byId("pick-status"), result: byId("result"), dialog: byId("results-dialog"),
+  summary: byId("result-summary"), close: byId("close-results"),
 };
-
 let data = null;
 let mapView = null;
 let center = null;
 let radius = cfg.defaultRadiusMeters;
+let picking = false;
+
+
 
 function loadScript(src, attrs = {}) {
   return new Promise((resolve, reject) => {
@@ -34,7 +29,7 @@ function loadScript(src, attrs = {}) {
   });
 }
 
-// Both map views expose the same small interface: onClick, setCircle, setMarker.
+// Both map views expose the same small interface: onClick, setCircle, clearCircle.
 async function createGoogleMap(el) {
   await new Promise((resolve, reject) => {
     window.__wteMapsReady = resolve;
@@ -51,7 +46,7 @@ async function createGoogleMap(el) {
       if (!circle) {
         circle = new google.maps.Circle({
           map, center: c, radius: r, editable: true, draggable: true,
-          fillColor: "#0b6bcb", fillOpacity: 0.12, strokeColor: "#0b6bcb", strokeWeight: 2,
+          fillColor: "#bb4d2d", fillOpacity: 0.12, strokeColor: "#bb4d2d", strokeWeight: 2,
         });
         const emit = () => onEdit(circle.getCenter().toJSON(), circle.getRadius());
         circle.addListener("radius_changed", emit);
@@ -92,7 +87,7 @@ async function createDemoMap(el) {
   return {
     onClick: (cb) => map.on("click", (e) => cb({ lat: e.latlng.lat, lng: e.latlng.lng })),
     setCircle(c, r) {
-      if (!circle) circle = L.circle(c, { radius: r, color: "#0b6bcb", fillOpacity: 0.12 }).addTo(map);
+      if (!circle) circle = L.circle(c, { radius: r, color: "#bb4d2d", fillOpacity: 0.12 }).addTo(map);
       circle.setLatLng(c);
       circle.setRadius(r);
     },
@@ -103,198 +98,198 @@ async function createDemoMap(el) {
   };
 }
 
+
 async function loadData() {
-  if (!demoMode) {
+  if (googleMode) {
     const res = await fetch(cfg.dataUrl, { cache: "no-cache" });
     if (res.ok) return res.json();
     if (res.status !== 404) throw new Error(`Restaurant data request failed (HTTP ${res.status}).`);
-    demoMode = true;
+    googleMode = false;
+  }
+  if (cfg.osmDataUrl && (!cfg.demoDataUrl || !new URLSearchParams(location.search).has("demo"))) {
+    const res = await fetch(cfg.osmDataUrl);
+    if (!res.ok) throw new Error(`Could not load OSM data (HTTP ${res.status}).`);
+    els.badge.hidden = false;
+    els.badge.textContent = "OpenStreetMap data";
+    return res.json();
   }
   els.badge.hidden = false;
   const res = await fetch(cfg.demoDataUrl);
+  if (!res.ok) throw new Error(`Could not load demo data (HTTP ${res.status}).`);
   return { ...(await res.json()), demo: true };
 }
 
 function distanceMeters(a, b) {
-  const R = 6371000;
-  const rad = (d) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+  const rad = (degrees) => degrees * Math.PI / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
 function candidates() {
-  if (!center) return [];
+  const byCity = els.modeCity.checked;
   const city = els.city.value;
-  const cuisine = els.cuisine.value;
-  const cuisineIdx = cuisine ? data.cuisines.indexOf(cuisine) : -1;
-  return data.places.filter(
-    (p) => (!city || p.City === city) && (cuisineIdx < 0 || p.c.includes(cuisineIdx)) && distanceMeters(center, p) <= radius,
-  );
-}
-
-function updateCount() {
-  els.radiusLabel.textContent = `${(radius / 1000).toFixed(1)} km`;
-  if (!center) return;
-  const n = candidates().length;
-  els.count.textContent = `${n} restaurant${n === 1 ? "" : "s"} with 3.5+ stars in this circle.`;
-  els.pick.disabled = n === 0;
-}
-
-function setCircle(c, r) {
-  center = c;
-  radius = Math.min(Math.max(r, 200), cfg.maxRadiusMeters);
-  els.radius.value = String(radius);
-  mapView.setCircle(center, radius, setCircle);
-  updateCount();
-}
-
-// Opening hours use Google's weekly periods: day 0 is Sunday, and close may fall on a later day.
-function isOpenAt(periods, day, minutes) {
-  if (!periods || periods.length === 0) return false;
-  const week = 7 * 1440;
-  const t = day * 1440 + minutes;
-  return periods.some((p) => {
-    if (!p.close) return true; // Open 24 hours.
-    const start = p.open.day * 1440 + p.open.hour * 60 + p.open.minute;
-    let end = p.close.day * 1440 + p.close.hour * 60 + p.close.minute;
-    if (end <= start) end += week;
-    return (t >= start && t < end) || (t + week >= start && t + week < end);
+  const cuisineIndex = data.cuisines.indexOf(els.cuisine.value);
+  return data.places.filter((place) => {
+    if (byCity ? city && place.City !== city : !center || distanceMeters(center, place) > radius) return false;
+    return cuisineIndex < 0 || googleMode || place.c.includes(cuisineIndex);
   });
 }
 
-// One Place Details call per lookup. The default fields bill as Place Details Pro
-// (5,000 free a month). Rating or hours add Place Details Enterprise (1,000 free a month),
-// so they are requested only when a filter needs them.
-async function fetchDetails(id, { needRating, needHours }) {
-  if (data.demo) return data.details[id];
+function updateCount() {
+  const byCity = els.modeCity.checked;
+  els.cityControl.hidden = !byCity;
+  els.circleControl.hidden = byCity;
+  els.radiusLabel.textContent = `${(radius / 1000).toFixed(1)} km`;
+  const count = candidates().length;
+  els.count.textContent = !byCity && !center
+    ? "Click the map to place your search circle."
+    : `${count.toLocaleString()} candidate${count === 1 ? "" : "s"}`;
+  els.pick.disabled = picking || count === 0;
+}
+
+function setCircle(point, meters) {
+  center = point;
+  radius = Math.min(Math.max(meters, 200), cfg.maxRadiusMeters);
+  els.radius.value = String(radius);
+  if (!els.modeCity.checked) mapView.setCircle(center, radius, setCircle);
+  updateCount();
+}
+
+async function fetchDetails(row, filters) {
+  if (!googleMode) return data.details[row.id];
   const { Place } = await google.maps.importLibrary("places");
-  const place = new Place({ id });
-  const fields = ["displayName", "businessStatus", "formattedAddress", "googleMapsURI", "location"];
-  if (needRating) fields.push("rating", "userRatingCount");
-  if (needHours) fields.push("regularOpeningHours");
+  const place = new Place({ id: row.id });
+  const fields = ["displayName", "businessStatus", "formattedAddress", "googleMapsURI"];
+  if (filters.cuisine) fields.push("types");
+  if (filters.minRating) fields.push("rating", "userRatingCount");
+  if (filters.cost) fields.push("priceLevel");
   await place.fetchFields({ fields });
   return {
-    name: place.displayName,
-    rating: needRating ? place.rating : undefined,
-    ratingCount: needRating ? place.userRatingCount : undefined,
-    periods: place.regularOpeningHours?.periods ?? null,
-    status: String(place.businessStatus),
-    address: place.formattedAddress,
-    url: place.googleMapsURI,
-    location: place.location?.toJSON(),
+    name: place.displayName, rating: place.rating, ratingCount: place.userRatingCount,
+    status: place.businessStatus, address: place.formattedAddress, url: place.googleMapsURI,
+    types: place.types, cost: place.priceLevel,
   };
 }
 
-// The stored list holds only 3.5+ star places, so the default filter needs no live rating.
-function passes(d, minRating, openAt) {
-  if (!d || d.status !== "OPERATIONAL") return false;
-  if (d.rating !== undefined && d.rating < minRating) return false;
-  if (openAt !== null && !isOpenAt(d.periods, new Date().getDay(), openAt)) return false;
-  return true;
+function passes(details, filters) {
+  if (!details || details.status !== "OPERATIONAL") return false;
+  if (filters.minRating && !(details.rating >= filters.minRating)) return false;
+  if (filters.cost && details.cost !== filters.cost) return false;
+  return !googleMode || !filters.cuisine || details.types?.includes(filters.cuisine);
 }
 
-function shuffle(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+function shuffle(rows) {
+  for (let i = rows.length - 1; i > 0; i--) {
+    const random = Math.floor(Math.random() * (i + 1));
+    [rows[i], rows[random]] = [rows[random], rows[i]];
   }
-  return arr;
+  return rows;
 }
 
-function showMessage(text, isError = false) {
-  const p = document.createElement("p");
-  p.textContent = text;
-  if (isError) p.className = "error";
-  els.result.replaceChildren(p);
+function mapLink(details, row) {
+  if (googleMode && details.url) return details.url;
+  const query = [details.name, details.address || row.City, "Ontario"].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query })}`;
 }
 
-function showResult(d, lookups) {
-  const card = document.createElement("div");
-  card.className = "card";
-  const h = document.createElement("h2");
-  h.textContent = d.name;
-  const rating = document.createElement("p");
-  rating.textContent = d.rating !== undefined
-    ? `${d.rating} stars (${d.ratingCount ?? "?"} reviews)`
-    : "3.5+ stars at the last rebuild";
-  const addr = document.createElement("p");
-  addr.textContent = d.address ?? "";
-  const link = document.createElement("a");
-  Object.assign(link, { href: d.url, target: "_blank", rel: "noopener", textContent: "Open in Google Maps" });
-  const note = document.createElement("p");
-  note.className = "hint";
-  note.textContent = `Found after ${lookups} detail lookup${lookups === 1 ? "" : "s"}.`;
-  card.append(h, rating, addr, link, note);
-  els.result.replaceChildren(card);
-  if (d.location) mapView.setMarker(d.location, d.name);
+function showResults(results) {
+  els.result.replaceChildren();
+  els.summary.textContent = results.length === 3 ? "Three places to try." :
+    results.length ? `Found ${results.length} matching ${results.length === 1 ? "place" : "places"}.` :
+      "No matches. Try a different area or clear a filter.";
+  results.forEach(({ details, row }, index) => {
+    const card = document.createElement("article");
+    card.className = "result-card";
+    const number = document.createElement("span");
+    number.className = "result-number";
+    number.textContent = String(index + 1).padStart(2, "0");
+    const title = document.createElement("h3");
+    title.textContent = details.name;
+    const meta = document.createElement("p");
+    meta.className = "result-meta";
+    const stars = details.rating === undefined ? "" : `★ ${details.rating}`;
+    const cuisines = row.c.map((i) => formatCuisine(data.cuisines[i])).join(", ");
+    meta.textContent = [row.City, cuisines, stars].filter(Boolean).join(" · ");
+    const address = document.createElement("p");
+    address.textContent = details.address || "";
+    const link = document.createElement("a");
+    link.className = "map-link";
+    Object.assign(link, { href: mapLink(details, row), target: "_blank", rel: "noopener noreferrer", textContent: "Google Maps ↗" });
+    card.append(number, title, meta, address, link);
+    els.result.appendChild(card);
+  });
+  els.dialog.showModal();
 }
 
 async function pick() {
-  const minRating = Number(els.minRating.value);
-  let openAt = null;
-  if (els.openAt.value) {
-    const [hh, mm] = els.openAt.value.split(":").map(Number);
-    openAt = hh * 60 + mm;
-  }
-  const pool = shuffle(candidates().map((p) => p.id));
-
+  if (picking || els.dialog.open) return;
+  const filters = { minRating: Number(els.minRating.value), cost: els.cost.value, cuisine: els.cuisine.value };
+  const unique = new Map(candidates().map((row) => [row.id, row]));
+  const pool = shuffle([...unique.values()]);
+  const results = [];
+  picking = true;
   els.pick.disabled = true;
-  showMessage("Picking...");
+  els.status.textContent = "Picking restaurants…";
   try {
-    let lookups = 0;
-    for (const id of pool) {
-      if (lookups >= cfg.maxDetailLookupsPerPick) break;
-      lookups++;
-      const d = await fetchDetails(id, { needRating: minRating > 3.5, needHours: openAt !== null });
-      if (passes(d, minRating, openAt)) return showResult(d, lookups);
+    const limit = googleMode ? cfg.maxDetailLookupsPerPick : pool.length;
+    for (const row of pool.slice(0, limit)) {
+      const details = await fetchDetails(row, filters);
+      if (passes(details, filters)) results.push({ details, row });
+      if (results.length === 3) break;
     }
-    showMessage(`No match after ${lookups} lookups. Try a bigger circle or looser filters.`);
-  } catch (err) {
-    console.error(err);
-    showMessage(`Lookup failed: ${err.message}`, true);
+    els.status.textContent = "";
+    showResults(results);
+  } catch (error) {
+    els.status.textContent = `Could not finish the draw. ${error.message}`;
   } finally {
-    els.pick.disabled = candidates().length === 0;
+    picking = false;
+    updateCount();
   }
 }
 
+function formatCuisine(value) {
+  return value.replace(/_restaurant$/, "").replace(/_/g, " ");
+}
+
+function addOptions(select, values, format = (value) => value) {
+  for (const value of values) select.add(new Option(format(value), value));
+}
+
 async function init() {
-  const el = document.getElementById("map");
   try {
     data = await loadData();
-    mapView = await (demoMode ? createDemoMap(el) : createGoogleMap(el));
-  } catch (err) {
-    showMessage(err.message, true);
+    mapView = await (googleMode ? createGoogleMap(document.getElementById("map")) : createDemoMap(document.getElementById("map")));
+  } catch (error) {
+    els.status.textContent = error.message;
     return;
   }
-  for (const city of [...new Set(data.places.map((p) => p.City).filter(Boolean))].sort((a, b) => a.localeCompare(b))) {
-    const opt = document.createElement("option");
-    opt.value = city;
-    opt.textContent = city;
-    els.city.appendChild(opt);
-  }
-  for (const c of data.cuisines) {
-    const opt = document.createElement("option");
-    opt.value = c;
-    opt.textContent = c.replace(/_restaurant$/, "").replace(/_/g, " ");
-    els.cuisine.appendChild(opt);
-  }
-  mapView.onClick((latLng) => setCircle(latLng, radius));
+  const cities = [...new Set(data.places.map((row) => row.City).filter(Boolean))].sort();
+  addOptions(els.city, cities);
+  addOptions(els.cuisine, data.cuisines, formatCuisine);
+  els.minRating.disabled = !googleMode && !data.demo;
+  els.cost.disabled = !googleMode;
+
+  mapView.onClick((point) => {
+    if (!els.modeCity.checked) setCircle(point, radius);
+  });
   els.radius.addEventListener("input", () => {
     radius = Number(els.radius.value);
     if (center) setCircle(center, radius);
     else updateCount();
   });
+  els.modeCity.addEventListener("change", () => {
+    mapView.clearCircle();
+    updateCount();
+  });
+  els.modeCircle.addEventListener("change", () => setCircle(center ?? cfg.center, radius));
   els.cuisine.addEventListener("change", updateCount);
   els.city.addEventListener("change", updateCount);
   els.pick.addEventListener("click", pick);
+  els.close.addEventListener("click", () => els.dialog.close());
+  updateCount();
 
-  // ?test=1 places a circle and picks once, for headless checks.
-  if (new URLSearchParams(location.search).has("test")) {
-    setCircle(cfg.center, 5000);
-    await pick();
-  }
+  if (new URLSearchParams(location.search).has("test") && !googleMode) await pick();
 }
 
 init();
