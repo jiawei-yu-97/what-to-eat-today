@@ -49,7 +49,7 @@ Add `?demo` to the URL to switch back to demo data.
 
 ## Cost limits
 
-Each pick uses 1 to 10 Place Details lookups. Asking for rating and opening hours puts them in Google's Enterprise price tier, which has 1,000 free calls a month. In Google Cloud Console, set daily quotas of about 30 Place Details calls and 300 map loads, so a leaked key hits a daily limit. Add a budget alert to warn you of any spend.
+With default filters, a pick usually takes 1 Place Details lookup in Google's Pro price tier, which has 5,000 free calls a month. Raising the minimum rating or setting an "open at" time adds rating or hours to the request, which moves it to the Enterprise tier (1,000 free a month). Those picks can take up to 10 lookups. In Google Cloud Console, set daily quotas of about 30 Place Details calls and 300 map loads, so a leaked key hits a daily limit. Add a budget alert to warn you of any spend.
 
 Free allowances are from [Google's pricing page](https://developers.google.com/maps/billing-and-pricing/pricing), checked 2026-12-21.
 

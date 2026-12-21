@@ -161,19 +161,21 @@ function isOpenAt(periods, day, minutes) {
   });
 }
 
-// One Place Details call per lookup. Rating and hours make it a Place Details Enterprise call.
-async function fetchDetails(id) {
+// One Place Details call per lookup. The default fields bill as Place Details Pro
+// (5,000 free a month). Rating or hours add Place Details Enterprise (1,000 free a month),
+// so they are requested only when a filter needs them.
+async function fetchDetails(id, { needRating, needHours }) {
   if (data.demo) return data.details[id];
   const { Place } = await google.maps.importLibrary("places");
   const place = new Place({ id });
-  await place.fetchFields({
-    fields: ["displayName", "rating", "userRatingCount", "regularOpeningHours", "businessStatus",
-      "formattedAddress", "googleMapsURI", "location"],
-  });
+  const fields = ["displayName", "businessStatus", "formattedAddress", "googleMapsURI", "location"];
+  if (needRating) fields.push("rating", "userRatingCount");
+  if (needHours) fields.push("regularOpeningHours");
+  await place.fetchFields({ fields });
   return {
     name: place.displayName,
-    rating: place.rating,
-    ratingCount: place.userRatingCount,
+    rating: needRating ? place.rating : undefined,
+    ratingCount: needRating ? place.userRatingCount : undefined,
     periods: place.regularOpeningHours?.periods ?? null,
     status: String(place.businessStatus),
     address: place.formattedAddress,
@@ -182,9 +184,10 @@ async function fetchDetails(id) {
   };
 }
 
+// The stored list holds only 3.5+ star places, so the default filter needs no live rating.
 function passes(d, minRating, openAt) {
   if (!d || d.status !== "OPERATIONAL") return false;
-  if ((d.rating ?? 0) < minRating) return false;
+  if (d.rating !== undefined && d.rating < minRating) return false;
   if (openAt !== null && !isOpenAt(d.periods, new Date().getDay(), openAt)) return false;
   return true;
 }
@@ -210,7 +213,9 @@ function showResult(d, lookups) {
   const h = document.createElement("h2");
   h.textContent = d.name;
   const rating = document.createElement("p");
-  rating.textContent = `${d.rating} stars (${d.ratingCount ?? "?"} reviews)`;
+  rating.textContent = d.rating !== undefined
+    ? `${d.rating} stars (${d.ratingCount ?? "?"} reviews)`
+    : "3.5+ stars at the last rebuild";
   const addr = document.createElement("p");
   addr.textContent = d.address ?? "";
   const link = document.createElement("a");
@@ -239,7 +244,7 @@ async function pick() {
     for (const id of pool) {
       if (lookups >= cfg.maxDetailLookupsPerPick) break;
       lookups++;
-      const d = await fetchDetails(id);
+      const d = await fetchDetails(id, { needRating: minRating > 3.5, needHours: openAt !== null });
       if (passes(d, minRating, openAt)) return showResult(d, lookups);
     }
     showMessage(`No match after ${lookups} lookups. Try a bigger circle or looser filters.`);
