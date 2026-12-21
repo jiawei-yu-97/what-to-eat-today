@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 
 const output = resolve(process.argv[2] ?? "dist");
 assert.deepEqual((await readdir(output, { recursive: true })).map((name) => name.replaceAll(String.fromCharCode(92), "/")).sort(), [
-  "app.js", "config.js", "data", "data/osm-restaurants.json", "index.html", "style.css",
+  "app.js", "config.js", "index.html", "style.css",
 ]);
 const html = await readFile(resolve(output, "index.html"), "utf8");
 assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1].split("?")[0]), ["config.js", "app.js"]);
@@ -14,20 +14,15 @@ assert.match(html, /app\.js\?v=[a-f0-9]{12}/);
 assert.match(html, /Content-Security-Policy" content="default-src 'none';/);
 assert.match(html, /connect-src 'self';/);
 assert.doesNotMatch(html, /googleapis|gstatic|config\.local\.js/);
-for (const name of ["app.js", "config.js", "data/osm-restaurants.json", "index.html", "style.css"]) {
+for (const name of ["app.js", "config.js", "index.html", "style.css"]) {
   assert.doesNotMatch(await readFile(resolve(output, name), "utf8"), /AIza[\w-]{35}/);
 }
 
-const snapshot = JSON.parse(await readFile(resolve(output, "data/osm-restaurants.json"), "utf8"));
-for (const details of Object.values(snapshot.details)) {
-  assert.doesNotMatch(details.name, /tim\s*hortons?|starbucks|\bcoffee\b/i);
-}
-assert.equal(snapshot.license, "ODbL-1.0");
-assert.deepEqual([...new Set(snapshot.places.map((row) => row.City))].sort(), ["Aurora", "Newmarket", "Richmond Hill"]);
-assert.equal(new Set(snapshot.places.map((row) => row.id)).size, snapshot.places.length);
-assert.ok(snapshot.places.every((row) => snapshot.details[row.id]?.name && Number.isFinite(row.lat) && Number.isFinite(row.lng)));
-assert.doesNotMatch(html, /open-at|opening hours/i);
-
+const snapshot = { places: Array.from({ length: 4 }, (_, i) => ({
+  id: "test-" + i, lat: 44 + i / 10, lng: -79, searchCity: i ? "Aurora" : "Newmarket",
+  fetchedAt: new Date().toISOString()
+})) };
+snapshot.places.push({ ...snapshot.places[0], id: "expired", fetchedAt: new Date(Date.now() - 30 * 86400000).toISOString() });
 const calls = [];
 const context = {
   window: {},
@@ -36,7 +31,7 @@ const context = {
   URLSearchParams,
   fetch: async (url) => {
     calls.push(url);
-    assert.match(url, /^data\/osm-restaurants\.json\?v=[a-f0-9]{12}$/);
+    assert.equal(url, "data/google-cache.json");
     return { ok: true, json: async () => ({ places: [] }) };
   },
 };
@@ -48,7 +43,7 @@ assert.doesNotMatch(app, /regularOpeningHours|currentOpeningHours|isOpenAt/);
 assert.match(app, /\binit\(\);\s*$/);
 const selectedData = await runInNewContext(app.replace(/\binit\(\);\s*$/, "loadData()"), context);
 assert.equal(selectedData.places.length, 0);
-assert.deepEqual(calls, [context.window.WTE_CONFIG.osmDataUrl]);
+assert.deepEqual(calls, [context.window.WTE_CONFIG.dataUrl]);
 
 const elements = new Map();
 function element() {
@@ -78,34 +73,21 @@ assert.equal(cards.length, 3);
 assert.ok(cards.every((card) => card.children.at(-1).href.startsWith("https://www.google.com/maps/search/?")));
 assert.equal(elements.get("results-dialog").open, true);
 
-const options = snapshot.cuisines.map((value) => ({ value, checked: true }));
-elements.get("cuisine").options = options;
-const selected = options.find((option) => snapshot.places.some((row) =>
-  row.c.includes(snapshot.cuisines.indexOf(option.value)),
-));
-context.selectedCuisine = selected.value;
-runInNewContext(app.replace(/\binit\(\);\s*$/, `
+const ids = cards.map(card => new URL(card.children.at(-1).href).searchParams.get("query_place_id"));
+assert.equal(new Set(ids).size, 3);
+assert.ok(ids.every(id => id?.startsWith("test-")));
+runInNewContext(app.replace(/init\(\);\s*$/, `
   data = snapshot;
-  if (candidates().length !== snapshot.places.length) throw Error("All cuisines should include untagged places.");
-  for (const option of els.cuisine.options) option.checked = option.value === selectedCuisine;
-  const subset = candidates();
-  if (!subset.length || subset.some((row) => !row.c.some((i) => data.cuisines[i] === selectedCuisine))) {
-    throw Error("The cuisine subset returned unexpected rows.");
-  }
-  for (const option of els.cuisine.options) option.checked = false;
-  if (candidates().length) throw Error("No selected cuisines should return no results.");
+  if (candidates().length !== 4) throw Error("Expiry guard failed");
+  els.city.value = "Aurora";
+  if (candidates().length !== 3) throw Error("City filter failed");
+  els.modeCity.checked = false;
+  center = {lat:44, lng:-79};
+  if (candidates().length !== 1) throw Error("Radius filter failed");
 `), { ...context });
-
-for (const args of [[], ["--count-only"]]) {
-  const result = spawnSync(process.execPath, [
-    "--import", "data:text/javascript,globalThis.fetch=()=>{throw Error('Unexpected network request')}",
-    "scripts/rebuild.mjs", ...args,
-  ], {
-    encoding: "utf8",
-    env: { ...process.env, GOOGLE_PLACES_SERVER_KEY: "synthetic-test-key", WTE_ENABLE_GOOGLE: "" },
-  });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Google requests disabled. No data was fetched./);
-  assert.doesNotMatch(result.stderr, /Unexpected network request/);
-}
-console.log("Pages allowlist, CSP, offline data, and both rebuild guards passed.");
+const blocked = spawnSync(process.execPath, ["scripts/search.mjs", "Aurora"], {
+  encoding: "utf8", env: { ...process.env, GOOGLE_PLACES_SERVER_KEY: "test", WTE_ENABLE_GOOGLE: "" },
+});
+assert.equal(blocked.status, 1);
+assert.match(blocked.stderr, /disabled/);
+console.log("Offline draw, city, radius, expiry and release guards passed.");

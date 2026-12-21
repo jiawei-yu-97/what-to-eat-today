@@ -1,7 +1,7 @@
 "use strict";
 
 const cfg = window.WTE_CONFIG;
-let googleMode = cfg.googleEnabled === true && Boolean(cfg.mapsApiKey) && !new URLSearchParams(location.search).has("demo");
+const googleMode = cfg.googleEnabled === true && Boolean(cfg.mapsApiKey);
 const byId = (id) => document.getElementById(id);
 const els = {
   badge: byId("mode-badge"), radius: byId("radius"), radiusLabel: byId("radius-label"),
@@ -66,60 +66,17 @@ async function createGoogleMap(el) {
   };
 }
 
-async function createDemoMap(el) {
-  const css = document.createElement("link");
-  Object.assign(css, {
-    rel: "stylesheet",
-    href: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
-    integrity: "sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H",
-    crossOrigin: "",
-  });
-  document.head.appendChild(css);
-  await loadScript("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js", {
-    integrity: "sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH",
-    crossOrigin: "",
-  });
-  const map = L.map(el).setView([cfg.center.lat, cfg.center.lng], 12);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: "&copy; OpenStreetMap contributors",
-  }).addTo(map);
-  let circle = null;
-  let marker = null;
-  return {
-    onClick: (cb) => map.on("click", (e) => cb({ lat: e.latlng.lat, lng: e.latlng.lng })),
-    setCircle(c, r) {
-      if (!circle) circle = L.circle(c, { radius: r, color: "#bb4d2d", fillOpacity: 0.12 }).addTo(map);
-      circle.setLatLng(c);
-      circle.setRadius(r);
-    },
-    clearCircle() { circle?.remove(); circle = null; },
-    setMarker(pos, title) {
-      marker?.remove();
-      marker = L.marker(pos, { title }).addTo(map);
-    },
-  };
+const cities = ["Aurora", "Newmarket", "Richmond Hill"];
+const cuisines = ["chinese", "indian", "italian", "japanese", "korean", "mexican", "thai", "vietnamese"].map(x => x + "_restaurant");
+function fresh(row) {
+  const age = Date.now() - Date.parse(row.fetchedAt);
+  return age >= 0 && age < 30 * 86400000;
 }
-
-
 async function loadData() {
-  if (googleMode) {
-    const res = await fetch(cfg.dataUrl, { cache: "no-cache" });
-    if (res.ok) return res.json();
-    if (res.status !== 404) throw new Error(`Restaurant data request failed (HTTP ${res.status}).`);
-    googleMode = false;
-  }
-  if (cfg.osmDataUrl && (!cfg.demoDataUrl || !new URLSearchParams(location.search).has("demo"))) {
-    const res = await fetch(cfg.osmDataUrl);
-    if (!res.ok) throw new Error(`Could not load OSM data (HTTP ${res.status}).`);
-    els.badge.hidden = false;
-    els.badge.textContent = "OpenStreetMap data";
-    return res.json();
-  }
-  els.badge.hidden = false;
-  const res = await fetch(cfg.demoDataUrl);
-  if (!res.ok) throw new Error(`Could not load demo data (HTTP ${res.status}).`);
-  return { ...(await res.json()), demo: true };
+  const res = await fetch(cfg.dataUrl, { cache: "no-store" });
+  if (!res.ok) throw new Error("No local Google Maps results. Search a city first.");
+  const { places } = await res.json();
+  return { places: places.filter(fresh) };
 }
 
 function distanceMeters(a, b) {
@@ -141,8 +98,8 @@ function candidates(cuisines = selectedCuisines()) {
   const city = els.city.value;
   if (cuisines?.size === 0) return [];
   return data.places.filter((place) => {
-    if (byCity ? city && place.City !== city : !center || distanceMeters(center, place) > radius) return false;
-    return cuisines === null || googleMode || place.c.some((index) => cuisines.has(data.cuisines[index]));
+    if (!fresh(place)) return false;
+    return byCity ? !city || place.searchCity === city : center && distanceMeters(center, place) <= radius;
   });
 }
 
@@ -167,7 +124,7 @@ function setCircle(point, meters) {
 }
 
 async function fetchDetails(row, filters) {
-  if (!googleMode) return data.details[row.id];
+  if (!googleMode) throw new Error("Live filters are disabled.");
   const { Place } = await google.maps.importLibrary("places");
   const place = new Place({ id: row.id });
   const fields = ["displayName", "businessStatus", "formattedAddress", "googleMapsURI"];
@@ -202,8 +159,8 @@ function shuffle(rows) {
 
 function mapLink(details, row) {
   if (googleMode && details.url) return details.url;
-  const query = [details.name, details.address || row.City, "Ontario"].filter(Boolean).join(", ");
-  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query })}`;
+  const params = new URLSearchParams({ api: "1", query: "restaurant", query_place_id: row.id });
+  return "https://www.google.com/maps/search/?" + params;
 }
 
 function showResults(results) {
@@ -222,8 +179,7 @@ function showResults(results) {
     const meta = document.createElement("p");
     meta.className = "result-meta";
     const stars = details.rating === undefined ? "" : `★ ${details.rating}`;
-    const cuisines = row.c.map((i) => formatCuisine(data.cuisines[i])).join(", ");
-    meta.textContent = [row.City, cuisines, stars].filter(Boolean).join(" · ");
+    meta.textContent = ["Search area: " + row.searchCity, stars].filter(Boolean).join(" · ");
     const address = document.createElement("p");
     address.textContent = details.address || "";
     const link = document.createElement("a");
@@ -245,10 +201,11 @@ async function pick() {
   els.pick.disabled = true;
   els.status.textContent = "Picking restaurants…";
   try {
-    const limit = googleMode ? cfg.maxDetailLookupsPerPick : pool.length;
-    for (const row of pool.slice(0, limit)) {
-      const details = await fetchDetails(row, filters);
-      if (passes(details, filters)) results.push({ details, row });
+    const live = filters.minRating || filters.cost || filters.cuisines;
+    if (live && !googleMode) throw new Error("Live filters are disabled.");
+    for (const row of pool.slice(0, live ? cfg.maxDetailLookupsPerPick : 3)) {
+      const details = live ? await fetchDetails(row, filters) : { name: "Restaurant " + (results.length + 1) };
+      if (!live || passes(details, filters)) results.push({ details, row });
       if (results.length === 3) break;
     }
     els.status.textContent = "";
@@ -270,10 +227,10 @@ function addOptions(select, values, format = (value) => value) {
 }
 
 function initCuisineList() {
-  for (const value of data.cuisines) {
+  for (const value of cuisines) {
     const label = document.createElement("label");
     const input = document.createElement("input");
-    Object.assign(input, { type: "checkbox", value, checked: true });
+    Object.assign(input, { type: "checkbox", value, checked: true, disabled: !googleMode });
     label.append(input, document.createTextNode(formatCuisine(value)));
     els.cuisine.appendChild(label);
   }
@@ -302,38 +259,53 @@ async function init() {
     els.filterPanel.hidden = !expanded;
     els.filtersToggle.setAttribute("aria-expanded", String(expanded));
   });
-  try {
-    data = await loadData();
-    mapView = await (googleMode ? createGoogleMap(document.getElementById("map")) : createDemoMap(document.getElementById("map")));
-  } catch (error) {
-    els.status.textContent = error.message;
-    return;
-  }
-  const cities = [...new Set(data.places.map((row) => row.City).filter(Boolean))].sort();
   addOptions(els.city, cities);
   initCuisineList();
-  els.minRating.disabled = !googleMode && !data.demo;
-  els.cost.disabled = !googleMode;
-
-  mapView.onClick((point) => {
-    if (!els.modeCity.checked) setCircle(point, radius);
-  });
+  els.minRating.disabled = els.cost.disabled = els.cuisineAll.disabled = !googleMode;
+  data = { places: [] };
+  try {
+    data = await loadData();
+    if (!data.places.length) els.status.textContent = "No current results. Refresh the local search.";
+  } catch (error) {
+    els.status.textContent = error.message;
+  }
+  setInterval(() => {
+    data.places = data.places.filter(fresh);
+    updateCount();
+  }, 60000);
   els.radius.addEventListener("input", () => {
     radius = Number(els.radius.value);
     if (center) setCircle(center, radius);
     else updateCount();
   });
   els.modeCity.addEventListener("change", () => {
-    mapView.clearCircle();
+    mapView?.clearCircle();
     updateCount();
   });
-  els.modeCircle.addEventListener("change", () => setCircle(center ?? cfg.center, radius));
+  els.modeCircle.addEventListener("change", async () => {
+    if (!googleMode) {
+      els.modeCity.checked = true;
+      els.status.textContent = "Google Maps is disabled by the zero-spend setting.";
+      updateCount();
+      return;
+    }
+    try {
+      if (!mapView) {
+        mapView = await createGoogleMap(byId("map"));
+        mapView.onClick(point => { if (!els.modeCity.checked) setCircle(point, radius); });
+      }
+      setCircle(center ?? cfg.center, radius);
+    } catch {
+      els.modeCity.checked = true;
+      els.status.textContent = "Could not load Google Maps.";
+      updateCount();
+    }
+  });
   els.city.addEventListener("change", updateCount);
   els.pick.addEventListener("click", pick);
   els.close.addEventListener("click", () => els.dialog.close());
   updateCount();
 
-  if (new URLSearchParams(location.search).has("test") && !googleMode) await pick();
 }
 
 init();
