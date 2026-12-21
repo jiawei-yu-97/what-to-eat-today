@@ -46,6 +46,33 @@ const selectedData = await runInNewContext(app.replace(/\binit\(\);\s*$/, "loadD
 assert.equal(selectedData.places.length, 0);
 assert.deepEqual(calls, ["data/osm-restaurants.json"]);
 
+const elements = new Map();
+function element() {
+  return {
+    children: [], value: "", checked: false,
+    replaceChildren() { this.children = []; },
+    append(...children) { this.children.push(...children); },
+    appendChild(child) { this.children.push(child); },
+    showModal() { this.open = true; },
+  };
+}
+context.document = {
+  getElementById(id) {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  },
+  createElement: element,
+};
+context.document.getElementById("mode-city").checked = true;
+context.snapshot = snapshot;
+context.fetch = () => assert.fail("A default draw must not issue a network request.");
+context.google = { maps: { importLibrary: () => assert.fail("Default draw requested Google Places.") } };
+await runInNewContext(app.replace(/\binit\(\);\s*$/, "data = snapshot; pick()"), { ...context });
+const cards = elements.get("result").children;
+assert.equal(cards.length, 3);
+assert.ok(cards.every((card) => card.children.at(-1).href.startsWith("https://www.google.com/maps/search/?")));
+assert.equal(elements.get("results-dialog").open, true);
+
 for (const args of [[], ["--count-only"]]) {
   const result = spawnSync(process.execPath, [
     "--import", "data:text/javascript,globalThis.fetch=()=>{throw Error('Unexpected network request')}",
