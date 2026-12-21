@@ -6,10 +6,21 @@ export const daily = 30;
 export const free = 1000;
 export const monthly = 900;
 export function limit(date) {
+  if (date >= new Date("2026-12-21T08:00:00Z") && date < new Date("2026-12-22T08:00:00Z")) return 500;
   return date >= new Date("2026-12-21T08:00:00Z") && date < new Date("2027-01-01T05:00:00Z") ? 75 : daily;
 }
 const root = join(process.env.LOCALAPPDATA || homedir(), "what-to-eat-today", "reservations");
-export async function reserve(dir = root, date = new Date()) {
+export async function checkUsage(date = new Date(), request = fetch) {
+  const url = "https://api.github.com/repos/jiawei-yu-97/what-to-eat-today/actions/workflows/usage.yml/runs?branch=main&per_page=1";
+  const response = await request(url, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw Error("Usage check unavailable");
+  const body = await response.json();
+  const run = body.workflow_runs?.[0];
+  const updated = Date.parse(run?.updated_at);
+  if (run?.status !== "completed" || run?.conclusion !== "success" || run?.head_branch !== "main" || !Number.isFinite(updated) || updated > date.getTime() || date.getTime() - updated > 2 * 60 * 60 * 1000) throw Error("Usage check failed or stale");
+}
+export async function reserve(dir = root, date = new Date(), request = fetch) {
+  await checkUsage(date, request);
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(date);
   const folder = join(dir, day);
   const month = join(dir, "months", day.slice(0,7));

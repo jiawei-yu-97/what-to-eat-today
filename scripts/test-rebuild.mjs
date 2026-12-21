@@ -39,7 +39,12 @@ await assert.rejects(readFile(file), { code: "ENOENT" });
 await rmdir(folder);
 console.log("Search and cache deletion tests passed.");
 
-const { reserve, daily } = await import("./quota.mjs");
+const { reserve: realReserve, daily, checkUsage } = await import("./quota.mjs");
+const healthy = async () => ({ ok: true, json: async () => ({ workflow_runs: [{ status: "completed", conclusion: "success", head_branch: "main", updated_at: "2026-12-21T00:00:00Z" }] }) });
+const reserve = (dir, date) => realReserve(dir, date, async () => ({ok:true, json:async()=>({workflow_runs:[{status:"completed",conclusion:"success",head_branch:"main",updated_at:date.toISOString()}]})}));
+await checkUsage(new Date("2026-12-21T01:00:00Z"), healthy);
+await assert.rejects(checkUsage(new Date("2026-12-21T03:00:00Z"), healthy), /stale/);
+await assert.rejects(checkUsage(new Date(), async () => ({ok:false})), /unavailable/);
 const testDir = await mkdtemp(join(tmpdir(), "quota-test-"));
 const date = new Date("2026-12-01T09:00:00Z");
 const attempts = await Promise.allSettled(Array.from({length: daily + 4}, () => reserve(testDir, date)));
@@ -49,6 +54,12 @@ const { rm } = await import("node:fs/promises");
 await rm(testDir, {recursive:true});
 
 const { limit } = await import("./quota.mjs");
+assert.equal(limit(new Date("2026-12-21T08:00:00Z")), 500);
+assert.equal(limit(new Date("2026-12-22T08:00:00Z")), 75);
+for (const run of [{status:"in_progress",conclusion:null}, {status:"completed",conclusion:"failure"}, {}]) {
+  await assert.rejects(checkUsage(new Date("2026-12-21T01:00:00Z"), async () => ({ok:true,json:async()=>({workflow_runs:[{head_branch:"main",updated_at:"2026-12-21T00:00:00Z",...run}]})})), /stale/);
+}
+await assert.rejects(checkUsage(new Date(), async () => {throw Error("network");}), /network/);
 assert.equal(limit(new Date("2027-01-01T04:59:59Z")), 75);
 assert.equal(limit(new Date("2027-01-01T05:00:00Z")), 30);
 const shared = await mkdtemp(join(tmpdir(), "shared-"));
