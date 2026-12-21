@@ -1,0 +1,5 @@
+config.local.js
+.env
+# Holds Google latitude/longitude, which may be kept for 30 days only. Keep it out of git history.
+data/restaurants.json
+.DS_Store

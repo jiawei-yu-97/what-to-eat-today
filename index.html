@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What to eat today</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>What to eat today</h1>
+    <span id="mode-badge" hidden>Demo data</span>
+  </header>
+
+  <main>
+    <div id="map" aria-label="Map. Click to place the search circle, then drag its edge to resize."></div>
+
+    <section id="panel">
+      <p class="hint">Click the map to place the circle center. Set the size with the slider (up to 20 km).</p>
+
+      <label>Radius: <span id="radius-label">2.0 km</span>
+        <input id="radius" type="range" min="200" max="20000" step="100" value="2000">
+      </label>
+
+      <label>Minimum rating
+        <select id="min-rating">
+          <option value="3.5" selected>3.5 stars</option>
+          <option value="4">4.0 stars</option>
+          <option value="4.5">4.5 stars</option>
+        </select>
+      </label>
+
+      <label>Cuisine
+        <select id="cuisine">
+          <option value="">Any</option>
+        </select>
+      </label>
+
+      <label>Open at (today)
+        <input id="open-at" type="time">
+      </label>
+
+      <p id="candidate-count">No circle yet.</p>
+      <button id="pick" type="button" disabled>Pick a restaurant</button>
+
+      <div id="result" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="config.local.js" onerror="void 0"></script>
+  <script src="app.js"></script>
+</body>
+</html>
