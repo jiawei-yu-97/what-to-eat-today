@@ -2,6 +2,7 @@
 // The browser key is visible to visitors by design: restrict it in Google Cloud Console
 // to your site's address (HTTP referrer) and to the Maps JavaScript and Places APIs.
 window.WTE_CONFIG = {
+  googleEnabled: false, // Keep Google requests off even when a local key is present.
   mapsApiKey: "",
   // Built by scripts/rebuild.mjs. With no key above, the app uses demoDataUrl instead.
   dataUrl: "data/restaurants.json",

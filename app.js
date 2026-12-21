@@ -4,7 +4,7 @@ const cfg = window.WTE_CONFIG;
 // Demo mode uses made-up restaurants on an OpenStreetMap map, so it needs no Google key.
 // Google's terms do not allow showing Google place data on a non-Google map, so real data
 // always uses the Google map.
-let demoMode = !cfg.mapsApiKey || new URLSearchParams(location.search).has("demo");
+let demoMode = cfg.googleEnabled !== true || !cfg.mapsApiKey || new URLSearchParams(location.search).has("demo");
 
 const els = {
   badge: document.getElementById("mode-badge"),

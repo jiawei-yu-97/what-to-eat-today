@@ -21,7 +21,9 @@ python3 -m http.server 8000
 
 Open http://localhost:8000. With no API key, the app runs in demo mode: 300 made-up restaurants on an OpenStreetMap map.
 
-To use real data:
+Google calls are paused by default. The browser uses demo data unless `googleEnabled` is explicitly true in the local configuration. The rebuild script exits before network access unless `WTE_ENABLE_GOOGLE=true` is set, even in count-only mode. Keep both off while the cost limit is zero. No automatic monthly restart is configured.
+
+For reference, real data requires the following setup:
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a project with billing turned on, then enable the **Maps JavaScript API** and the **Places API (New)**.
 2. Create two API keys:

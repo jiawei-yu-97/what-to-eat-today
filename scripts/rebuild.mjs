@@ -12,6 +12,11 @@ import { writeFile } from "node:fs/promises";
 
 import { loadCities } from "./city.mjs";
 
+if (process.env.WTE_ENABLE_GOOGLE !== "true") {
+  console.error("Google requests disabled. No data was fetched.");
+  process.exit(1);
+}
+
 const KEY = process.env.GOOGLE_PLACES_SERVER_KEY;
 if (!KEY) {
   console.error("Set GOOGLE_PLACES_SERVER_KEY.");
