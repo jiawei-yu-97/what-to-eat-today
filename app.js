@@ -12,6 +12,7 @@ const els = {
   radiusLabel: document.getElementById("radius-label"),
   minRating: document.getElementById("min-rating"),
   cuisine: document.getElementById("cuisine"),
+  city: document.getElementById("city"),
   openAt: document.getElementById("open-at"),
   count: document.getElementById("candidate-count"),
   pick: document.getElementById("pick"),
@@ -124,10 +125,11 @@ function distanceMeters(a, b) {
 
 function candidates() {
   if (!center) return [];
+  const city = els.city.value;
   const cuisine = els.cuisine.value;
   const cuisineIdx = cuisine ? data.cuisines.indexOf(cuisine) : -1;
   return data.places.filter(
-    (p) => (cuisineIdx < 0 || p.c.includes(cuisineIdx)) && distanceMeters(center, p) <= radius,
+    (p) => (!city || p.City === city) && (cuisineIdx < 0 || p.c.includes(cuisineIdx)) && distanceMeters(center, p) <= radius,
   );
 }
 
@@ -264,6 +266,12 @@ async function init() {
     showMessage(err.message, true);
     return;
   }
+  for (const city of [...new Set(data.places.map((p) => p.City).filter(Boolean))].sort((a, b) => a.localeCompare(b))) {
+    const opt = document.createElement("option");
+    opt.value = city;
+    opt.textContent = city;
+    els.city.appendChild(opt);
+  }
   for (const c of data.cuisines) {
     const opt = document.createElement("option");
     opt.value = c;
@@ -277,6 +285,7 @@ async function init() {
     else updateCount();
   });
   els.cuisine.addEventListener("change", updateCount);
+  els.city.addEventListener("change", updateCount);
   els.pick.addEventListener("click", pick);
 
   // ?test=1 places a circle and picks once, for headless checks.

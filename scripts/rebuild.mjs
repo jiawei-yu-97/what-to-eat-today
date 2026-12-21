@@ -10,6 +10,8 @@
 
 import { writeFile } from "node:fs/promises";
 
+import { loadCities } from "./city.mjs";
+
 const KEY = process.env.GOOGLE_PLACES_SERVER_KEY;
 if (!KEY) {
   console.error("Set GOOGLE_PLACES_SERVER_KEY.");
@@ -132,6 +134,7 @@ async function main() {
   console.log("Pass 1: tiling restaurants (free, IDs only)...");
   const leaves = await tile("restaurant", root);
   const ids = new Set(leaves.flatMap((l) => l.ids));
+  await writeFile(opt("--ids-out", "data/place-ids.json"), JSON.stringify({ bbox: root, ids: [...ids].sort() }));
   const estPro = leaves.reduce((sum, l) => sum + Math.max(1, Math.ceil(l.ids.length / 20)), 0);
   const capped = leaves.filter((l) => l.capped).length;
   console.log(`  ${ids.size} restaurants with ${MIN_RATING}+ stars in ${leaves.length} tiles.`);
@@ -139,6 +142,7 @@ async function main() {
   if (capped) console.log(`  Warning: ${capped} tiles still hit 60 at minimum size; some places may be missing.`);
   if (COUNT_ONLY) return console.log(`Free calls: ${stats.freeCalls}.`);
 
+  const cityAt = await loadCities();
   console.log("Pass 2: locations (Text Search Pro)...");
   const locations = new Map();
   for (let i = 0; i < leaves.length; i += CONCURRENCY) {
@@ -170,6 +174,7 @@ async function main() {
 
   const places = [...locations].map(([id, loc]) => ({
     id,
+    City: cityAt(loc.latitude, loc.longitude),
     lat: Number(loc.latitude.toFixed(5)),
     lng: Number(loc.longitude.toFixed(5)),
     c: [...(cuisineOf.get(id) ?? [])],

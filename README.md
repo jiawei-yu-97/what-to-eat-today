@@ -1,6 +1,6 @@
 # What to eat today
 
-Click a spot on the map, set a radius of up to 20 km, and the app picks a random restaurant inside that circle. Filters: minimum Google rating (3.5 stars by default), open at a given time today, and cuisine.
+Click a spot on the map, set a radius of up to 20 km, and the app picks a random restaurant inside that circle. Filters: minimum Google rating (3.5 stars by default), open at a given time today, cuisine, and city. The City menu lists municipalities in the dataset. City and radius filters apply together.
 
 The app is a static site with no build step. It runs from any local web server and can be hosted on GitHub Pages (deployment is not set up yet).
 
@@ -32,6 +32,8 @@ To use real data:
    ```sh
    GOOGLE_PLACES_SERVER_KEY=... node scripts/rebuild.mjs --count-only
    ```
+
+   Both modes save the deduplicated first-pass IDs to `data/place-ids.json` (override with `--ids-out`). A full rebuild uses [OpenStreetMap](https://www.openstreetmap.org/copyright) municipal boundaries to assign `City` locally. Unmatched coordinates remain available under All.
 
 4. Run the full rebuild. Requesting locations makes each search a Text Search Pro call, which has 5,000 free calls a month. The script stops after 4,000 of them in one run, but it does not count earlier runs in the same month. `data/restaurants.json` is already in `.gitignore`.
 
