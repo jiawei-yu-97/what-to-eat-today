@@ -50,6 +50,7 @@ const elements = new Map();
 function element() {
   return {
     children: [], value: "", checked: false,
+    querySelectorAll() { return this.options ?? []; },
     replaceChildren() { this.children = []; },
     append(...children) { this.children.push(...children); },
     appendChild(child) { this.children.push(child); },
@@ -72,6 +73,24 @@ const cards = elements.get("result").children;
 assert.equal(cards.length, 3);
 assert.ok(cards.every((card) => card.children.at(-1).href.startsWith("https://www.google.com/maps/search/?")));
 assert.equal(elements.get("results-dialog").open, true);
+
+const options = snapshot.cuisines.map((value) => ({ value, checked: true }));
+elements.get("cuisine").options = options;
+const selected = options.find((option) => snapshot.places.some((row) =>
+  row.c.includes(snapshot.cuisines.indexOf(option.value)),
+));
+context.selectedCuisine = selected.value;
+runInNewContext(app.replace(/\binit\(\);\s*$/, `
+  data = snapshot;
+  if (candidates().length !== snapshot.places.length) throw Error("All cuisines should include untagged places.");
+  for (const option of els.cuisine.options) option.checked = option.value === selectedCuisine;
+  const subset = candidates();
+  if (!subset.length || subset.some((row) => !row.c.some((i) => data.cuisines[i] === selectedCuisine))) {
+    throw Error("The cuisine subset returned unexpected rows.");
+  }
+  for (const option of els.cuisine.options) option.checked = false;
+  if (candidates().length) throw Error("No selected cuisines should return no results.");
+`), { ...context });
 
 for (const args of [[], ["--count-only"]]) {
   const result = spawnSync(process.execPath, [

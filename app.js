@@ -6,6 +6,7 @@ const byId = (id) => document.getElementById(id);
 const els = {
   badge: byId("mode-badge"), radius: byId("radius"), radiusLabel: byId("radius-label"),
   minRating: byId("min-rating"), city: byId("city"), cuisine: byId("cuisine"), cost: byId("cost-range"),
+  cuisineAll: byId("cuisine-all"), filtersToggle: byId("filters-toggle"), filterPanel: byId("filter-panel"),
   modeCity: byId("mode-city"), modeCircle: byId("mode-circle"), cityControl: byId("city-control"),
   circleControl: byId("circle-control"), count: byId("candidate-count"), pick: byId("pick"),
   status: byId("pick-status"), result: byId("result"), dialog: byId("results-dialog"),
@@ -126,13 +127,20 @@ function distanceMeters(a, b) {
   return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-function candidates() {
+// A null selection means no cuisine constraint, including untagged restaurants.
+function selectedCuisines() {
+  const options = [...els.cuisine.querySelectorAll("input[type=checkbox]:not(#cuisine-all)")];
+  const selected = options.filter((option) => option.checked);
+  return selected.length === options.length ? null : new Set(selected.map((option) => option.value));
+}
+
+function candidates(cuisines = selectedCuisines()) {
   const byCity = els.modeCity.checked;
   const city = els.city.value;
-  const cuisineIndex = data.cuisines.indexOf(els.cuisine.value);
+  if (cuisines?.size === 0) return [];
   return data.places.filter((place) => {
     if (byCity ? city && place.City !== city : !center || distanceMeters(center, place) > radius) return false;
-    return cuisineIndex < 0 || googleMode || place.c.includes(cuisineIndex);
+    return cuisines === null || googleMode || place.c.some((index) => cuisines.has(data.cuisines[index]));
   });
 }
 
@@ -161,7 +169,7 @@ async function fetchDetails(row, filters) {
   const { Place } = await google.maps.importLibrary("places");
   const place = new Place({ id: row.id });
   const fields = ["displayName", "businessStatus", "formattedAddress", "googleMapsURI"];
-  if (filters.cuisine) fields.push("types");
+  if (filters.cuisines) fields.push("types");
   if (filters.minRating) fields.push("rating", "userRatingCount");
   if (filters.cost) fields.push("priceLevel");
   await place.fetchFields({ fields });
@@ -176,7 +184,7 @@ function passes(details, filters) {
   if (!details || details.status !== "OPERATIONAL") return false;
   if (filters.minRating && !(details.rating >= filters.minRating)) return false;
   if (filters.cost && details.cost !== filters.cost) return false;
-  return !googleMode || !filters.cuisine || details.types?.includes(filters.cuisine);
+  return !googleMode || filters.cuisines === null || details.types?.some((type) => filters.cuisines.has(type));
 }
 
 function shuffle(rows) {
@@ -224,8 +232,8 @@ function showResults(results) {
 
 async function pick() {
   if (picking || els.dialog.open) return;
-  const filters = { minRating: Number(els.minRating.value), cost: els.cost.value, cuisine: els.cuisine.value };
-  const unique = new Map(candidates().map((row) => [row.id, row]));
+  const filters = { minRating: Number(els.minRating.value), cost: els.cost.value, cuisines: selectedCuisines() };
+  const unique = new Map(candidates(filters.cuisines).map((row) => [row.id, row]));
   const pool = shuffle([...unique.values()]);
   const results = [];
   picking = true;
@@ -256,7 +264,36 @@ function addOptions(select, values, format = (value) => value) {
   for (const value of values) select.add(new Option(format(value), value));
 }
 
+function initCuisineList() {
+  for (const value of data.cuisines) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    Object.assign(input, { type: "checkbox", value, checked: true });
+    label.append(input, document.createTextNode(formatCuisine(value)));
+    els.cuisine.appendChild(label);
+  }
+  els.cuisineAll.checked = true;
+  els.cuisineAll.addEventListener("change", () => {
+    for (const option of els.cuisine.querySelectorAll("input[type=checkbox]:not(#cuisine-all)")) {
+      option.checked = els.cuisineAll.checked;
+    }
+    updateCount();
+  });
+  els.cuisine.addEventListener("change", (event) => {
+    if (event.target === els.cuisineAll) return;
+    const cuisines = selectedCuisines();
+    els.cuisineAll.checked = cuisines === null;
+    els.cuisineAll.indeterminate = Boolean(cuisines?.size);
+    updateCount();
+  });
+}
+
 async function init() {
+  els.filtersToggle.addEventListener("click", () => {
+    const expanded = els.filterPanel.hidden;
+    els.filterPanel.hidden = !expanded;
+    els.filtersToggle.setAttribute("aria-expanded", String(expanded));
+  });
   try {
     data = await loadData();
     mapView = await (googleMode ? createGoogleMap(document.getElementById("map")) : createDemoMap(document.getElementById("map")));
@@ -266,7 +303,7 @@ async function init() {
   }
   const cities = [...new Set(data.places.map((row) => row.City).filter(Boolean))].sort();
   addOptions(els.city, cities);
-  addOptions(els.cuisine, data.cuisines, formatCuisine);
+  initCuisineList();
   els.minRating.disabled = !googleMode && !data.demo;
   els.cost.disabled = !googleMode;
 
@@ -283,7 +320,6 @@ async function init() {
     updateCount();
   });
   els.modeCircle.addEventListener("change", () => setCircle(center ?? cfg.center, radius));
-  els.cuisine.addEventListener("change", updateCount);
   els.city.addEventListener("change", updateCount);
   els.pick.addEventListener("click", pick);
   els.close.addEventListener("click", () => els.dialog.close());
