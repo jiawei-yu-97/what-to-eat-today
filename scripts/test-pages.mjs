@@ -68,7 +68,7 @@ context.document = {
   },
   createElement: element,
 };
-context.document.getElementById("mode-city").checked = true;
+assert.doesNotMatch(html, /mode-circle|id="radius"|id="map"|mode-switch/);
 context.snapshot = snapshot;
 context.fetch = () => assert.fail("A default draw must not issue a network request.");
 context.google = { maps: { importLibrary: () => assert.fail("Default draw requested Google Places.") } };

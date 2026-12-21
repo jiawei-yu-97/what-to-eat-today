@@ -11,15 +11,13 @@
   <main>
     <section id="panel" aria-label="Restaurant search settings">
 
-      <fieldset class="mode-switch"><legend>Search area</legend><label><input id="mode-city" type="radio" name="search-mode" value="city" checked><span>City</span></label><label><input id="mode-circle" type="radio" name="search-mode" value="circle"><span>Map</span></label></fieldset>
       <div id="city-control"><label for="city">City</label><select id="city"><option value="">Any city</option></select></div>
-      <div id="circle-control" hidden><label for="radius">Search radius <span id="radius-label">2.0 km</span></label><input id="radius" type="range" min="200" max="20000" step="100" value="2000"><p class="hint">Click the map to place your search circle. Use the slider to resize it.</p></div>
       <button id="filters-toggle" type="button" aria-expanded="false" aria-controls="filter-panel">☷ &nbsp; More filters</button><div id="filter-panel" hidden><div class="drawer-head"><h2>More filters</h2><button id="close-filters" type="button" aria-label="Close filters">×</button></div><div class="filters"><label>Minimum rating<select id="min-rating"><option value="">Any rating</option><option value="3.5">3.5 stars</option><option value="4">4.0 stars</option><option value="4.5">4.5 stars</option></select></label><div class="cuisine-control"><span>Cuisine</span><div id="cuisine"><label><input id="cuisine-all" type="checkbox" checked> All cuisines</label></div></div><label>Price range<select id="cost-range"><option value="">Any price</option><option value="INEXPENSIVE">$ · Inexpensive</option><option value="MODERATE">$$ · Moderate</option><option value="EXPENSIVE">$$$ · Expensive</option><option value="VERY_EXPENSIVE">$$$$ · Very expensive</option></select></label></div>
       <p class="notice">In Google mode, cuisine, star rating and price range each require a Places API lookup. Here, cuisine uses OpenStreetMap. Rating and price are unavailable.</p>
-      </div><div class="action"><p id="candidate-count">Choose an area to get started.</p><button id="pick" type="button" disabled>What to eat today <span aria-hidden="true">↗</span></button><p id="pick-status" aria-live="polite"></p></div>
-      <small>Restaurant data and city boundaries © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></small>
+      </div><div class="action"><p id="candidate-count">Choose a city to get started.</p><button id="pick" type="button" disabled>What to eat today <span aria-hidden="true">↗</span></button><p id="pick-status" aria-live="polite"></p></div>
+      <small>Restaurant data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></small>
     </section>
-    <div class="map-wrap"><div class="map-caption"><span>EXPLORE YOUR AREA</span><strong>There’s something good nearby.</strong></div><div id="map" aria-label="Map. Click to place the search circle."></div></div>
+    <div class="map-wrap"><div class="map-caption"><span>CHOOSE A CITY</span><strong>Leave dinner<br>to chance.</strong><p>Three picks. Tap to explore each one.</p></div></div>
   </main>
   <dialog id="results-dialog" aria-labelledby="results-title"><div class="dialog-head"><div><span class="eyebrow">THE SHORTLIST</span><h2 id="results-title">Let’s eat.</h2><p id="result-summary"></p></div><button id="close-results" type="button" aria-label="Close results">×</button></div><div id="result" aria-live="polite"></div></dialog>
   <script src="config.js"></script>

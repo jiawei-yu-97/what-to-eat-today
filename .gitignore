@@ -6,3 +6,7 @@ data/restaurants.json
 data/place-ids.json
 /dist/
 /dist-preview/
+
+data/google-cache.json
+data/google-cache.json.tmp
+/dist-google/
