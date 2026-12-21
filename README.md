@@ -2,16 +2,16 @@
 
 Click a spot on the map, set a radius of up to 20 km, and the app picks a random restaurant inside that circle. Filters: minimum Google rating (3.5 stars by default), open at a given time today, and cuisine.
 
-The app is a static site with no build step, so it runs from any local web server and from GitHub Pages.
+The app is a static site with no build step. It runs from any local web server and can be hosted on GitHub Pages (deployment is not set up yet).
 
 ## How it works
 
-The app combines a stored list with one live lookup per pick:
+The app combines a stored list with up to 10 live lookups per pick:
 
-1. **Stored list.** `scripts/rebuild.mjs` searches Google Places for every restaurant with 3.5 stars or more in the Greater Toronto Area. It writes each one's place ID, location and cuisine types to `data/restaurants.json`.
-2. **Pick.** The app keeps the stored restaurants inside your circle that match your cuisine, then tries them in random order. For each one it fetches live details (name, rating, opening hours, open or closed for good) and stops at the first restaurant that passes every filter. It tries at most 10 restaurants per pick.
+1. **Stored list.** `scripts/rebuild.mjs` searches Google Places for restaurants with 3.5 stars or more in the Greater Toronto Area. It writes each one's place ID (Google's identifier for one business), location and cuisine types to `data/restaurants.json`. Very dense spots can miss a few places; the script prints a warning when that happens.
+2. **Pick.** The app keeps the stored restaurants inside your circle that match your cuisine, then tries them in random order. For each one it makes a Place Details lookup, a live Google request for the restaurant's name, rating, opening hours and whether it has closed permanently. It stops at the first restaurant that passes every filter, after at most 10 lookups.
 
-Google's terms allow keeping place IDs indefinitely and latitude and longitude for 30 days. So rerun the rebuild at least every 30 days, and keep `data/restaurants.json` out of git history. It is listed in `.gitignore`.
+Google's terms allow keeping place IDs indefinitely, but latitude and longitude only for 30 days. So rerun the rebuild at least every 30 days, and keep `data/restaurants.json` out of git history.
 
 ## Run it locally
 
@@ -25,15 +25,15 @@ To use real data:
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a project with billing turned on, then enable the **Maps JavaScript API** and the **Places API (New)**.
 2. Create two API keys:
-   - **Browser key:** restricted to the HTTP referrers `http://localhost:8000/*` (and later `https://<you>.github.io/*`) and to the Maps JavaScript API and Places API (New).
+   - **Browser key:** restricted to the Maps JavaScript API and Places API (New), and to requests from your own pages (HTTP referrers `http://localhost:8000/*`, and later `https://<you>.github.io/*`).
    - **Server key:** for the rebuild script only, restricted to the Places API (New). Never put it in a file in this folder.
-3. Count the restaurants for free. This step uses only ID searches, which are free:
+3. Count the restaurants. This step requests only place IDs, which Google does not charge for:
 
    ```sh
    GOOGLE_PLACES_SERVER_KEY=... node scripts/rebuild.mjs --count-only
    ```
 
-4. Run the full rebuild. It stops on its own after 4,000 paid Text Search Pro calls; the free allowance is 5,000 a month:
+4. Run the full rebuild. Requesting locations makes each search a Text Search Pro call, which has 5,000 free calls a month. The script stops after 4,000 of them in one run, but it does not count earlier runs in the same month. `data/restaurants.json` is already in `.gitignore`.
 
    ```sh
    GOOGLE_PLACES_SERVER_KEY=... node scripts/rebuild.mjs
@@ -49,7 +49,9 @@ Add `?demo` to the URL to switch back to demo data.
 
 ## Cost limits
 
-Set daily quotas in Google Cloud Console so a leaked key cannot run up a bill: about 30 Place Details calls and 300 map loads a day, plus a budget alert. Each pick uses 1 to 10 Place Details calls. Rating and opening hours put those calls in Google's Enterprise tier, which has 1,000 free calls a month.
+Each pick uses 1 to 10 Place Details lookups. Asking for rating and opening hours puts them in Google's Enterprise price tier, which has 1,000 free calls a month. In Google Cloud Console, set daily quotas of about 30 Place Details calls and 300 map loads, so a leaked key hits a daily limit. Add a budget alert to warn you of any spend.
+
+Free allowances are from [Google's pricing page](https://developers.google.com/maps/billing-and-pricing/pricing), checked 2026-12-21.
 
 ## Not built yet
 
