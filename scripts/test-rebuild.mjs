@@ -64,3 +64,16 @@ assert.equal(sent, 1);
 await reserve(shared, new Date("2026-12-25T08:00:00Z"));
 await rm(shared, {recursive:true});
 console.log("Shared limit, next-day reset and January rollover passed.");
+
+const monthDir = await mkdtemp(join(tmpdir(), "month-"));
+const { mkdir } = await import("node:fs/promises");
+const slots = join(monthDir, "months", "2027-01");
+await mkdir(slots, { recursive:true });
+for (let i=0; i<899; i++) await writeFile(join(slots,String(i)), "");
+const end = new Date("2027-02-01T07:59:00Z");
+const contenders = await Promise.allSettled(Array.from({length:5},()=>reserve(monthDir,end)));
+assert.equal(contenders.filter(r=>r.status==="fulfilled").length,1);
+await assert.rejects(reserve(monthDir,end), /Monthly/);
+await reserve(monthDir,new Date("2027-02-01T08:00:00Z"));
+await rm(monthDir,{recursive:true});
+console.log("Monthly slot 900, concurrent cutoff and Pacific reset passed.");
