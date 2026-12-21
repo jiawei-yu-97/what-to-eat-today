@@ -9,7 +9,7 @@ The app is a static site with no build step. It runs from any local web server a
 The app combines a stored list with up to 10 live lookups per pick:
 
 1. **Stored list.** `scripts/rebuild.mjs` searches Google Places for restaurants with 3.5 stars or more in the Greater Toronto Area. It writes each one's place ID (Google's identifier for one business), location and cuisine types to `data/restaurants.json`. Very dense spots can miss a few places; the script prints a warning when that happens.
-2. **Pick.** The app keeps the stored restaurants inside your circle that match your cuisine, then tries them in random order. For each one it makes a Place Details lookup, a live Google request for the restaurant's name, rating, opening hours and whether it has closed permanently. It stops at the first restaurant that passes every filter, after at most 10 lookups.
+2. **Pick.** The app keeps the stored restaurants inside your circle that match your cuisine, then tries them in random order. For each one it makes a Place Details lookup, a live Google request for the restaurant's name, address and whether it has closed permanently. The lookup also asks for the rating or opening hours, but only when a filter needs them. It stops at the first restaurant that passes every filter, after at most 10 lookups.
 
 Google's terms allow keeping place IDs indefinitely, but latitude and longitude only for 30 days. So rerun the rebuild at least every 30 days, and keep `data/restaurants.json` out of git history.
 
