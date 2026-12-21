@@ -2,7 +2,7 @@
 
 Click a spot on the map, set a radius of up to 20 km, and the app picks a random restaurant inside that circle. Filters: minimum Google rating (3.5 stars by default), open at a given time today, cuisine, and city. The City menu lists municipalities in the dataset. City and radius filters apply together.
 
-The app is a static site with no build step. It runs from any local web server and can be hosted on GitHub Pages (deployment is not set up yet).
+The app is a static site with no build step. It runs from any local web server and is published to GitHub Pages in demo mode. The workflow tests each build before deploying an allowlisted artifact. A daily run retests the local safeguards without deploying, reading Cloud usage, or invoking Google APIs.
 
 ## How it works
 

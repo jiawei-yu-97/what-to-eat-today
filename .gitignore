@@ -4,3 +4,4 @@ config.local.js
 data/restaurants.json
 .DS_Store
 data/place-ids.json
+/dist/
