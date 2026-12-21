@@ -76,7 +76,7 @@ context.document = {
   },
   createElement: element,
 };
-context.document.getElementById("mode-city").checked = true;
+assert.doesNotMatch(html, /mode-circle|id="radius"|id="map"|mode-switch/);
 context.snapshot = snapshot;
 context.fetch = () => assert.fail("A default draw must not issue a network request.");
 context.google = { maps: { importLibrary: () => assert.fail("Default draw requested Google Places.") } };
@@ -94,13 +94,12 @@ runInNewContext(app.replace(/init\(\);\s*$/, `
   if (candidates().length !== 4) throw Error("Expiry guard failed");
   els.city.value = "Aurora";
   if (candidates().length !== 3) throw Error("City filter failed");
-  els.modeCity.checked = false;
-  center = {lat:44, lng:-79};
-  if (candidates().length !== 1) throw Error("Radius filter failed");
+  els.city.value = "Newmarket";
+  if (candidates().length !== 1) throw Error("City switch failed");
 `), { ...context });
 const blocked = spawnSync(process.execPath, ["scripts/search.mjs", "Aurora"], {
   encoding: "utf8", env: { ...process.env, GOOGLE_PLACES_SERVER_KEY: "test", WTE_ENABLE_GOOGLE: "" },
 });
 assert.equal(blocked.status, 1);
 assert.match(blocked.stderr, /disabled/);
-console.log("Offline draw, city, radius, expiry and release guards passed.");
+console.log("Offline draw, city, expiry and release guards passed.");
