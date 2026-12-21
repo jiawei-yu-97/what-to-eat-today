@@ -9,7 +9,8 @@ assert.deepEqual((await readdir(output, { recursive: true })).map((name) => name
   "app.js", "config.js", "data", "data/osm-restaurants.json", "index.html", "style.css",
 ]);
 const html = await readFile(resolve(output, "index.html"), "utf8");
-assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]), ["config.js", "app.js"]);
+assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1].split("?")[0]), ["config.js", "app.js"]);
+assert.match(html, /app\.js\?v=[a-f0-9]{12}/);
 assert.match(html, /Content-Security-Policy" content="default-src 'none';/);
 assert.match(html, /connect-src 'self';/);
 assert.doesNotMatch(html, /googleapis|gstatic|config\.local\.js/);
