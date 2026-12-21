@@ -1,19 +1,14 @@
 # What to eat today
 
-Click a spot on the map, set a radius of up to 20 km, and the app picks a random restaurant inside that circle. Filters: minimum Google rating (3.5 stars by default), cuisine, price range, and search area. The City menu lists municipalities in the dataset. City and radius filters apply together.
+Choose City or Map at the top of the page. More filters opens the left drawer. Default draws sample up to three restaurants from the local snapshot. Google ratings, review counts, prices and current opening status are unavailable in the public build.
 
 The app is a static site with no build step. It runs from any local web server and is published to GitHub Pages with a local OpenStreetMap snapshot of Aurora, Newmarket, and Richmond Hill. The workflow tests each build before deploying an allowlisted artifact. A daily run retests the local safeguards without deploying, reading Cloud usage, or invoking Google APIs.
 
 Refresh the public restaurant snapshot with `node scripts/prefetch-osm.mjs`, then review and commit `data/osm-restaurants.json`. This uses only OpenStreetMap. Restaurant and boundary data © OpenStreetMap contributors, distributed under the [ODbL](https://www.openstreetmap.org/copyright).
 
-## How it works
+## Data sources
 
-The app combines a stored list with up to 10 live lookups per pick:
-
-1. **Stored list.** `scripts/rebuild.mjs` searches Google Places for restaurants with 3.5 stars or more in the Greater Toronto Area. It writes each one's place ID (Google's identifier for one business), location and cuisine types to `data/restaurants.json`. Very dense spots can miss a few places; the script prints a warning when that happens.
-2. **Pick.** The app keeps the stored restaurants inside your circle that match your cuisine, then tries them in random order. For each one it makes a Place Details lookup, a live Google request for the restaurant's name, address and whether it has closed permanently. The lookup also asks for the rating, cuisine or price, but only when a filter needs them. It stops at the first restaurant that passes every filter, after at most 10 lookups.
-
-Google's terms allow keeping place IDs indefinitely, but latitude and longitude only for 30 days. So rerun the rebuild at least every 30 days, and keep `data/restaurants.json` out of git history.
+The public snapshot includes named OSM restaurants only. City matching uses OSM coordinates and municipal boundaries. Google Places coordinates must not be used for point-in-polygon analysis. Google mode is disabled by default. Its live results require at least 3.5 stars, 20 reviews and operational status. A search-time open flag cannot verify hours at a later draw.
 
 ## Run it locally
 

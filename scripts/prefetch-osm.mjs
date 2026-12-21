@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { loadCities } from "./city.mjs";
 
-const query = '[out:json][timeout:60];nwr["amenity"~"^(restaurant|fast_food|cafe)$"]["name"](43.83,-79.52,44.09,-79.36);out center;';
+const query = '[out:json][timeout:60];nwr["amenity"="restaurant"]["name"](43.82,-79.52,44.09,-79.36);out center;';
 const source = process.argv[2];
 let raw;
 if (source) {
@@ -25,6 +25,10 @@ const rows = [];
 for (const item of raw.elements) {
   const { lat, lon } = item.center ?? item;
   const tags = item.tags ?? {};
+  if (tags.amenity !== "restaurant") continue;
+  if (/tim\s*hortons?|starbucks|\bcoffee\b|bubble\s*tea/i.test([tags.name, tags.brand, tags.operator].join(" "))) continue;
+  if (/^(coffee_shop|coffee|bubble_tea|ice_cream|dessert|donut|tea)$/i.test(tags.cuisine?.trim())) continue;
+  if (tags.disused === "yes" || tags.abandoned === "yes" || tags.opening_hours === "off") continue;
   const City = cityAt(lat, lon);
   if (!cities.has(City) || !tags.name?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
   const id = `${item.type}/${item.id}`;
@@ -42,7 +46,7 @@ if ([...cities].some((city) => rows.filter((row) => row.City === city).length < 
 rows.sort((a, b) => a.id.localeCompare(b.id));
 const cuisines = [...new Set(rows.flatMap((row) => row.cuisine))].sort();
 const places = rows.map(({ id, lat, lng, City, cuisine }) => ({ id, lat, lng, City, c: cuisine.map((name) => cuisines.indexOf(name)) }));
-const details = Object.fromEntries(rows.map(({ id, name, address }) => [id, { name, address, status: "OPERATIONAL" }]));
+const details = Object.fromEntries(rows.map(({ id, name, address }) => [id, { name, address }]));
 const snapshot = {
   source: "OpenStreetMap contributors", license: "ODbL-1.0",
   generatedAt: raw.osm3s?.timestamp_osm_base ?? new Date().toISOString(), cuisines, places, details,

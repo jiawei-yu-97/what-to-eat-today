@@ -19,6 +19,9 @@ for (const name of ["app.js", "config.js", "data/osm-restaurants.json", "index.h
 }
 
 const snapshot = JSON.parse(await readFile(resolve(output, "data/osm-restaurants.json"), "utf8"));
+for (const details of Object.values(snapshot.details)) {
+  assert.doesNotMatch(details.name, /tim\s*hortons?|starbucks|\bcoffee\b/i);
+}
 assert.equal(snapshot.license, "ODbL-1.0");
 assert.deepEqual([...new Set(snapshot.places.map((row) => row.City))].sort(), ["Aurora", "Newmarket", "Richmond Hill"]);
 assert.equal(new Set(snapshot.places.map((row) => row.id)).size, snapshot.places.length);
@@ -33,7 +36,7 @@ const context = {
   URLSearchParams,
   fetch: async (url) => {
     calls.push(url);
-    assert.equal(url, "data/osm-restaurants.json");
+    assert.match(url, /^data\/osm-restaurants\.json\?v=[a-f0-9]{12}$/);
     return { ok: true, json: async () => ({ places: [] }) };
   },
 };
@@ -45,7 +48,7 @@ assert.doesNotMatch(app, /regularOpeningHours|currentOpeningHours|isOpenAt/);
 assert.match(app, /\binit\(\);\s*$/);
 const selectedData = await runInNewContext(app.replace(/\binit\(\);\s*$/, "loadData()"), context);
 assert.equal(selectedData.places.length, 0);
-assert.deepEqual(calls, ["data/osm-restaurants.json"]);
+assert.deepEqual(calls, [context.window.WTE_CONFIG.osmDataUrl]);
 
 const elements = new Map();
 function element() {

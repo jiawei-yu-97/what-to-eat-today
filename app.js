@@ -58,6 +58,7 @@ async function createGoogleMap(el) {
       const cur = circle.getCenter().toJSON();
       if (cur.lat !== c.lat || cur.lng !== c.lng) circle.setCenter(c);
     },
+    clearCircle() { circle?.setMap(null); circle = null; },
     setMarker(pos, title) {
       marker?.setMap(null);
       marker = new google.maps.Marker({ map, position: pos, title });
@@ -92,6 +93,7 @@ async function createDemoMap(el) {
       circle.setLatLng(c);
       circle.setRadius(r);
     },
+    clearCircle() { circle?.remove(); circle = null; },
     setMarker(pos, title) {
       marker?.remove();
       marker = L.marker(pos, { title }).addTo(map);
@@ -170,18 +172,21 @@ async function fetchDetails(row, filters) {
   const place = new Place({ id: row.id });
   const fields = ["displayName", "businessStatus", "formattedAddress", "googleMapsURI"];
   if (filters.cuisines) fields.push("types");
-  if (filters.minRating) fields.push("rating", "userRatingCount");
+  fields.push("rating", "userRatingCount", "primaryType");
   if (filters.cost) fields.push("priceLevel");
   await place.fetchFields({ fields });
   return {
     name: place.displayName, rating: place.rating, ratingCount: place.userRatingCount,
-    status: place.businessStatus, address: place.formattedAddress, url: place.googleMapsURI,
+    primaryType: place.primaryType, status: place.businessStatus, address: place.formattedAddress, url: place.googleMapsURI,
     types: place.types, cost: place.priceLevel,
   };
 }
 
 function passes(details, filters) {
-  if (!details || details.status !== "OPERATIONAL") return false;
+  if (!details || (googleMode && details.status !== "OPERATIONAL")) return false;
+  if (googleMode && (!(details.rating >= 3.5) || !(details.ratingCount >= 20) ||
+      !/restaurant$|^steak_house$/.test(details.primaryType ?? "") ||
+      /tim\s*hortons?|starbucks|\bcoffee\b/i.test(details.name))) return false;
   if (filters.minRating && !(details.rating >= filters.minRating)) return false;
   if (filters.cost && details.cost !== filters.cost) return false;
   return !googleMode || filters.cuisines === null || details.types?.some((type) => filters.cuisines.has(type));
@@ -289,6 +294,9 @@ function initCuisineList() {
 }
 
 async function init() {
+  const closeFilters = () => { els.filterPanel.hidden = true; els.filtersToggle.setAttribute("aria-expanded", "false"); };
+  byId("close-filters").addEventListener("click", closeFilters);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !els.filterPanel.hidden) closeFilters(); });
   els.filtersToggle.addEventListener("click", () => {
     const expanded = els.filterPanel.hidden;
     els.filterPanel.hidden = !expanded;

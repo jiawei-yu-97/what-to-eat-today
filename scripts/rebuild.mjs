@@ -10,7 +10,7 @@
 
 import { writeFile } from "node:fs/promises";
 
-import { loadCities } from "./city.mjs";
+
 
 if (process.env.WTE_ENABLE_GOOGLE !== "true") {
   console.error("Google requests disabled. No data was fetched.");
@@ -63,6 +63,7 @@ async function searchPage(type, rect, mask, pageToken) {
     includedType: type,
     strictTypeFiltering: true,
     minRating: MIN_RATING,
+    openNow: true,
     pageSize: 20,
     locationRestriction: {
       rectangle: { low: { latitude: rect.s, longitude: rect.w }, high: { latitude: rect.n, longitude: rect.e } },
@@ -147,7 +148,7 @@ async function main() {
   if (capped) console.log(`  Warning: ${capped} tiles still hit 60 at minimum size; some places may be missing.`);
   if (COUNT_ONLY) return console.log(`Free calls: ${stats.freeCalls}.`);
 
-  const cityAt = await loadCities();
+
   console.log("Pass 2: locations (Text Search Pro)...");
   const locations = new Map();
   for (let i = 0; i < leaves.length; i += CONCURRENCY) {
@@ -179,7 +180,7 @@ async function main() {
 
   const places = [...locations].map(([id, loc]) => ({
     id,
-    City: cityAt(loc.latitude, loc.longitude),
+
     lat: Number(loc.latitude.toFixed(5)),
     lng: Number(loc.longitude.toFixed(5)),
     c: [...(cuisineOf.get(id) ?? [])],
