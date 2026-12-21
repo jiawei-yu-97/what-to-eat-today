@@ -1,27 +1,3 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>What to eat today</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <header><a class="brand" href="./"><span class="brand-icon">✳</span> What to eat today</a><span id="mode-badge">Google Maps</span><span class="header-note">LESS DECIDING, MORE DINING</span></header>
-  <main>
-    <section id="panel" aria-label="Restaurant search settings">
-
-      <div id="city-control"><label for="city">City</label><select id="city"><option value="">Any city</option></select></div>
-      <button id="filters-toggle" type="button" aria-expanded="false" aria-controls="filter-panel">☷ &nbsp; More filters</button><div id="filter-panel" hidden><div class="drawer-head"><h2>More filters</h2><button id="close-filters" type="button" aria-label="Close filters">×</button></div><div class="filters"><label>Minimum rating<select id="min-rating"><option value="">Any rating</option><option value="3.5">3.5 stars</option><option value="4">4.0 stars</option><option value="4.5">4.5 stars</option></select></label><div class="cuisine-control"><span>Cuisine</span><div id="cuisine"><label><input id="cuisine-all" type="checkbox" checked> All cuisines</label></div></div><label>Price range<select id="cost-range"><option value="">Any price</option><option value="INEXPENSIVE">$ · Inexpensive</option><option value="MODERATE">$$ · Moderate</option><option value="EXPENSIVE">$$$ · Expensive</option><option value="VERY_EXPENSIVE">$$$$ · Very expensive</option></select></label></div>
-      <p class="notice">Cuisine, rating and price require Google Places requests. Live filters are disabled by default.</p>
-      </div><div class="action"><p id="candidate-count">Choose a city to get started.</p><button id="pick" type="button" disabled>What to eat today <span aria-hidden="true">↗</span></button><p id="pick-status" aria-live="polite"></p></div>
-      <small>Google Maps · City reflects the search area. Open status was checked at search time.</small>
-    </section>
-    <div class="map-wrap"><div class="map-caption"><span id="area-label">Google Maps</span><strong>Leave dinner<br>to chance.</strong><p>Three picks. Tap to explore each one.</p><p>Hours may change. Check before you go.</p></div></div>
-  </main>
-  <dialog id="results-dialog" aria-labelledby="results-title"><div class="dialog-head"><div><span class="eyebrow">THE SHORTLIST</span><h2 id="results-title">Let’s eat.</h2><p id="result-summary"></p></div><button id="close-results" type="button" aria-label="Close results">×</button></div><div id="result" aria-live="polite"></div></dialog>
-  <script src="config.js"></script>
-  <script src="config.local.js" onerror="void 0"></script>
-  <script src="app.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>What to eat today</title><link rel="stylesheet" href="style.css"></head>
+<body><header><a href="./">✳ &nbsp; What to eat today</a><span>LESS DECIDING, MORE DINING</span></header><main><section><p class="eyebrow">YOUR NEXT MEAL AWAITS</p><h1>Leave dinner<br><em>to chance.</em></h1><p class="intro">Pick a city and discover three restaurants on Google Maps.</p><label for="city">Choose your city</label><select id="city"><option value="">Select a city</option><option>Aurora</option><option>Newmarket</option><option>Richmond Hill</option></select><p id="status" aria-live="polite">Choose a city to get started.</p><button id="pick" disabled>Find three places <span>↗</span></button><p class="footnote">Names, hours and details are available on Google Maps.</p></section><aside><span>THREE PICKS. ONE GOOD MEAL.</span><div class="art">✳</div><p>A little less scrolling.<br>A lot more eating.</p></aside></main><dialog id="dialog" aria-labelledby="title"><div class="dialog-head"><div><p class="eyebrow">YOUR SHORTLIST</p><h2 id="title">Let’s eat.</h2><p>Open Google Maps to explore each place.</p></div><button id="close" aria-label="Close results">×</button></div><div id="results"></div></dialog><script src="config.js"></script><script src="config.local.js" onerror="void 0"></script><script src="app.js"></script></body></html>

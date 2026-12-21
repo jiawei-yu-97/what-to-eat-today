@@ -7,7 +7,7 @@ await mkdir(output, { recursive: true });
 
 // The public site has its own configuration and never loads developer overrides.
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
-const localOverride = /^\s*<script src="config\.local\.js"[^>]*><\/script>$/m;
+const localOverride = /<script src="config\.local\.js"[^>]*><\/script>/m;
 const html = await readFile("index.html", "utf8");
 if (!localOverride.test(html) || !html.includes("<head>")) {
   throw new Error("Review the Pages template before publishing.");
@@ -27,3 +27,4 @@ for (const file of ["app.js", "style.css", "config.js"]) {
   page = page.replace(`"${file}"`, `"${file}?v=${version}"`);
 }
 await writeFile(resolve(output, "index.html"), page);
+
