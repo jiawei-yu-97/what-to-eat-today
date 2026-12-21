@@ -4,7 +4,7 @@ const cfg = window.WTE_CONFIG;
 // Demo mode uses made-up restaurants on an OpenStreetMap map, so it needs no Google key.
 // Google's terms do not allow showing Google place data on a non-Google map, so real data
 // always uses the Google map.
-const demoMode = !cfg.mapsApiKey || new URLSearchParams(location.search).has("demo");
+let demoMode = !cfg.mapsApiKey || new URLSearchParams(location.search).has("demo");
 
 const els = {
   badge: document.getElementById("mode-badge"),
@@ -107,7 +107,8 @@ async function loadData() {
   if (!demoMode) {
     const res = await fetch(cfg.dataUrl, { cache: "no-cache" });
     if (res.ok) return res.json();
-    throw new Error(`${cfg.dataUrl} not found. Run scripts/rebuild.mjs, or open with ?demo to use demo data.`);
+    if (res.status !== 404) throw new Error(`Restaurant data request failed (HTTP ${res.status}).`);
+    demoMode = true;
   }
   els.badge.hidden = false;
   const res = await fetch(cfg.demoDataUrl);
@@ -261,7 +262,8 @@ async function pick() {
 async function init() {
   const el = document.getElementById("map");
   try {
-    [data, mapView] = await Promise.all([loadData(), demoMode ? createDemoMap(el) : createGoogleMap(el)]);
+    data = await loadData();
+    mapView = await (demoMode ? createDemoMap(el) : createGoogleMap(el));
   } catch (err) {
     showMessage(err.message, true);
     return;
