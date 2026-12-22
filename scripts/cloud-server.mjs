@@ -1,20 +1,27 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { search } from './search.mjs';
 import { details } from './details.mjs';
-import { reserve, verifyHuman } from './cloud-quota.mjs';
+import { pacificDay, reserve, verifyHuman } from './cloud-quota.mjs';
 const origin = 'https://jiawei-yu-97.github.io';
 const idPattern = /^[A-Za-z0-9_-]{1,200}$/;
 const cache = JSON.parse(await readFile(new URL('../shortlist.json', import.meta.url)));
 const allowed = new Set(cache.map(p=>p.id).filter(id=>idPattern.test(id)));
-const env = {...process.env,WTE_ENABLE_GOOGLE:'true'};
+const unlockSecret = JSON.parse(process.env.WTE_QUOTA_UNLOCK || 'null');
+const { WTE_QUOTA_UNLOCK, ...cloudEnv } = process.env;
+const env = {...cloudEnv,WTE_ENABLE_GOOGLE:'true'};
+const signingKey = Buffer.from(unlockSecret?.signingKey || '', 'base64');
+const unlockEnabled = signingKey.length === 32 && typeof unlockSecret?.password === 'string' && unlockSecret.password.length > 0;
+const digest = value => createHash('sha256').update(value).digest();
+const signGrant = (ip, day) => createHmac('sha256',signingKey).update(JSON.stringify([day,ip])).digest('base64url');
 const validKeys = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
 let minute=0, attempts=0;
 const server = http.createServer(async (req,res)=>{
   const send=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin'});res.end(JSON.stringify(value));};
   if (req.headers.origin!==origin) return send(403,{error:'Forbidden'});
-  if(req.method==='OPTIONS') {res.writeHead(204,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type, X-Recaptcha-Token','Vary':'Origin'});return res.end();}
-  if(req.method!=='POST' || !['/filter','/details'].includes(req.url) || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')) return send(400,{error:'Invalid request'});
+  if(req.method==='OPTIONS') {res.writeHead(204,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type, X-Recaptcha-Token, X-Quota-Grant','Vary':'Origin'});return res.end();}
+  if(req.method!=='POST' || !['/filter','/details','/unlock'].includes(req.url) || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')) return send(400,{error:'Invalid request'});
   try {
     let raw=''; for await (const chunk of req) {raw+=chunk;if(raw.length>8192) throw Error('Too large');}
     const body=JSON.parse(raw);
@@ -23,13 +30,29 @@ const server = http.createServer(async (req,res)=>{
     if (++attempts>5) return send(429,{error:'Slow down'});
     const ip=(req.headers['x-forwarded-for']||'').split(',').map(x=>x.trim()).filter(Boolean).at(-1);
     if (!ip || ip.length>128) throw Error('Missing client address');
+    const date = new Date();
+    const day = pacificDay(date);
+    const grant = req.headers['x-quota-grant'];
+    const unlocked = unlockEnabled && typeof grant === 'string' && /^[\w-]{43}$/.test(grant) &&
+      timingSafeEqual(digest(grant),digest(signGrant(ip,day)));
+    if (req.url==='/unlock') {
+      if (!unlockEnabled) return send(503,{error:'Unlock unavailable'});
+      if (!validKeys(body,['password']) || typeof body.password !== 'string' || !body.password || body.password.length>128)
+        return send(400,{error:'Invalid password input'});
+      if (!await verifyHuman(req.headers['x-recaptcha-token'],'unlock',ip)) throw Error('Verification rejected');
+      await reserve('unlock',ip,date);
+      if (!timingSafeEqual(digest(body.password),digest(unlockSecret.password))) return send(401,{error:'Incorrect password'});
+      return send(200,{day,grant:signGrant(ip,day)});
+    }
+    if (grant && !unlocked) return send(401,{error:'Unlock expired'});
     let verified=false;
     const claim=async kind=>{
       if (!verified) {
-        verified=await verifyHuman(req.headers['x-recaptcha-token'],req.url.slice(1),ip);
+        verified=await verifyHuman(req.headers['x-recaptcha-token'],req.url.slice(1),ip,undefined,
+          kind=>reserve(kind,ip,date,unlocked));
         if(!verified) throw Error('Verification rejected');
       }
-      await reserve(kind==='details'?'details':'text',ip);
+      await reserve(kind==='details'?'details':'text',ip,date,unlocked);
     };
     if(req.url==='/filter') {
       if(!validKeys(body,['city','cuisines','rating','price'])) throw Error('Invalid filters');

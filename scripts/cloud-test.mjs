@@ -33,6 +33,15 @@ for(let i=0;i<30;i++) await reserve(i%2?'text':'details','shared',new Date(+now+
 await assert.rejects(reserve('text','shared',new Date(+now+360000)),/Quota exhausted/);
 console.log('Global day/month and shared IP daily limits passed');
 
+counts.clear();
+for(let i=0;i<75;i++) await reserve('details','unlocked',new Date(+now+Math.floor(i/6)*60000),true);
+await assert.rejects(reserve('details','unlocked',new Date(+now+13*60000),true),/Quota exhausted/);
+counts.clear();
+for(let i=0;i<5;i++) await reserve('unlock','unlocked',new Date(+now+i*60000));
+await assert.rejects(reserve('unlock','unlocked',new Date(+now+5*60000)),/Quota exhausted/);
+assert.equal(counts.has('projects/'+(process.env.WTE_PROJECT||'test')+'/databases/(default)/documents/quota/details-day-2026-12-21'),false);
+console.log('Unlocked IP cap and separate password attempt limit passed');
+
 const metadata=globalThis.fetch;
 let result, calls=0;
 globalThis.fetch=async(url,options)=>{

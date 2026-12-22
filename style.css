@@ -76,3 +76,15 @@ footer{padding:8px 0 12px}
 @media(max-width:420px){header{width:94%}header a{font-size:14px;gap:4px}#mode{font-size:11px;padding:7px}}
 
 .grecaptcha-badge{visibility:hidden}.recaptcha-note{font-size:11px}
+
+.draw-loading{grid-column:1/-1;min-height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:2px dashed var(--ink);border-radius:20px;background:#ffdf75;text-align:center}.loading-bowl{font-size:50px;animation:bob 1s ease-in-out infinite}.draw-loading>span:last-child{color:#665b50;font-size:14px}
+
+#unlock-open{border:0;padding:3px 5px;font-size:inherit;text-decoration:underline}
+#unlock-dialog{width:min(92%,440px)}
+#unlock-dialog h2{font-size:34px}
+#unlock-close{padding:0;flex:0 0 42px;height:42px;font-size:26px}
+#unlock-form{display:grid;gap:10px;margin-top:20px}
+#unlock-form label{font-weight:700}
+#unlock-password{width:100%;border:2px solid var(--ink);border-radius:12px;background:white;padding:10px 13px;font:inherit}
+#unlock-submit{justify-self:start;background:var(--gold)}
+#unlock-status{min-height:1.25em;font-size:14px;color:#86240e}
