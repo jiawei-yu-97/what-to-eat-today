@@ -17,7 +17,7 @@ export async function search(searchCity, env = process.env, request = fetch, cla
     if (custom) body.textQuery = cuisines.join(" or ") + " " + body.textQuery;
     body.minRating = rating;
     if (price) body.priceLevels = [["","PRICE_LEVEL_INEXPENSIVE","PRICE_LEVEL_MODERATE","PRICE_LEVEL_EXPENSIVE","PRICE_LEVEL_VERY_EXPENSIVE"][price]];
-    fieldMask += ",places.priceLevel,places.types";
+    fieldMask += ",places.priceLevel";
   }
   const fetchedAt = new Date().toISOString();
   const places = [];
@@ -65,10 +65,7 @@ async function main(city) {
   await mkdir("data", { recursive: true });
   await writeFile(file + ".tmp", JSON.stringify(cacheFile(places)), { mode: 0o600 });
   await rename(file + ".tmp", file);
-  if (areas.length === 3) {
-    const ids = places.map(({ id, searchCity }) => ({ id, searchCity }));
-    await writeFile("shortlist.json", JSON.stringify(ids, null, 2) + "\n");
-  }
+
   console.log(rows.length + " eligible results for " + city);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

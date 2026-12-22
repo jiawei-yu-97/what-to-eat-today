@@ -21,7 +21,7 @@ export async function checkUsage(date = new Date(), request = fetch) {
 }
 export async function reserve(kind = "text", dir = root, date = new Date(), request = fetch) {
   if (!["text", "details", "aggregate", "nearby"].includes(kind)) { request = arguments.length >= 3 ? date : fetch; date = arguments.length >= 2 ? dir : new Date(); dir = kind; kind = "text"; }
-  const limits = { text: [limit(date), 900], details: [145, 4500], aggregate: [145, 4500], nearby: [29, 900] };
+  const limits = { text: [limit(date), 900], details: [145, 4500], aggregate: [60, 4500], nearby: [29, 900] };
   const [dayLimit, monthLimit] = limits[kind];
   await checkUsage(date, request);
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(date);

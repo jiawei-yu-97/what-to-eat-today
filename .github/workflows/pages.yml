@@ -24,6 +24,7 @@ jobs:
           node --check scripts/serve.mjs
           node scripts/test-usage.mjs
           node scripts/test-details.mjs
+          node scripts/test-expand.mjs
           node --check scripts/rebuild.mjs
           node scripts/test-rebuild.mjs
           node scripts/quota.mjs
