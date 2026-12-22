@@ -13,7 +13,7 @@ if (!localOverride.test(html) || !html.includes("<head>")) {
   throw new Error("Review the Pages template before publishing.");
 }
 
-for (const file of ["app.js", "style.css", "shortlist.json"]) {
+for (const file of ["app.js", "style.css", "shortlist.json", "mascot.svg", "named.json"]) {
   await copyFile(file, resolve(output, file));
 }
 

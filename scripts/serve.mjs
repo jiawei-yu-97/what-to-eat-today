@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {search} from './search.mjs';
 import {purge} from './purge-cache.mjs';
 const host = '127.0.0.1:8791';
-const files = new Map([['/','text/html'],['/app.js','text/javascript'],['/style.css','text/css'],['/config.js','text/javascript'],['/shortlist.json','application/json']]);
+const files = new Map([['/mascot.svg','image/svg+xml'],['/','text/html'],['/app.js','text/javascript'],['/style.css','text/css'],['/config.js','text/javascript'],['/shortlist.json','application/json']]);
 const shortlist = new Set(JSON.parse(await readFile('dist/shortlist.json','utf8')).map(p=>p.id));
 let recent = [];
 let busy = false;

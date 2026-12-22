@@ -1,6 +1,6 @@
 # What to eat today
 
-Choose Aurora, Newmarket or Richmond Hill and draw three distinct Google Maps links. The published site loads a static shortlist once. Drawing again does not call Places. The shortlist uses Google city regions and operational status, including restaurants closed for the day.
+Pages draws three named restaurants from named.json, an independent OpenStreetMap snapshot (© OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)). Missing street addresses fall back to the city. Google ratings and operating status do not apply to this list. The optional Google list contains IDs and cities only. Neither public mode calls Places.
 
 ## Local use
 
