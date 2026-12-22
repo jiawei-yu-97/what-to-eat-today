@@ -2,11 +2,26 @@ import assert from 'node:assert/strict';
 import {monthlyUsage,reserve,verifyHuman} from './cloud-quota.mjs';
 const counts = new Map();
 let writes = [];
+let runMetricsAvailable=true;
 globalThis.fetch = async (url, options={}) => {
   url=String(url);
   if (url.startsWith('http://metadata.')) return {ok:true,json:async()=>({access_token:'test'})};
   if (url.startsWith('https://api.github.com/')) return {ok:true,json:async()=>({workflow_runs:[{status:'completed',conclusion:'success',head_branch:'main',updated_at:'2026-12-21T12:00:00Z'}]})};
-  if (url.startsWith('https://monitoring.googleapis.com/')) return {ok:true,json:async()=>({timeSeries:[{resource:{labels:{service:'places.googleapis.com',method:'SearchText'}},points:[{value:{int64Value:'125'}}]}]})};
+  if (url.startsWith('https://monitoring.googleapis.com/')) {
+    const query=new URL(url).searchParams;
+    if (query.get('filter').includes('run.googleapis.com/')) {
+      if (!runMetricsAvailable) return {ok:false,status:503};
+      const filter=query.get('filter');
+      assert.match(filter,/service_name="wte-api"/);
+      assert.match(filter,/location="us-central1"/);
+      const firstPage=!query.has('pageToken');
+      const value=filter.includes('request_count') ? {int64Value:firstPage?'40':'3'} :
+        filter.includes('cpu') ? {doubleValue:29.3} : {doubleValue:360001};
+      const nextPageToken=filter.includes('request_count') && firstPage?'next':undefined;
+      return {ok:true,json:async()=>({timeSeries:[{points:[{value}]}],nextPageToken})};
+    }
+    return {ok:true,json:async()=>({timeSeries:[{resource:{labels:{service:'places.googleapis.com',method:'SearchText'}},points:[{value:{int64Value:'125'}}]}]})};
+  }
   const body=JSON.parse(options.body);
   if (url.endsWith(':beginTransaction')) return {ok:true,json:async()=>({transaction:'tx'})};
   if (url.endsWith(':batchGet')) return {ok:true,json:async()=>body.documents.map(name=>counts.has(name)?{found:{name,fields:{count:{integerValue:String(counts.get(name))},until:{integerValue:String(Date.now()+10000)}}}}:{missing:name})};
@@ -48,6 +63,15 @@ const report=await monthlyUsage(now);
 assert.equal(report.month,'2026-12');
 assert.deepEqual(report.rows[0],{label:'Text Search',used:125,limit:900,remaining:775});
 assert.equal(report.rows.length,5);
+assert.deepEqual(report.cloudRun,{available:true,rows:[
+  {label:'Requests',unit:'requests',used:43,limit:2_000_000,remaining:1_999_957},
+  {label:'CPU',unit:'vCPU-seconds',used:29.3,limit:180_000,remaining:179970.7},
+  {label:'Memory',unit:'GiB-seconds',used:360001,limit:360_000,remaining:0}
+]});
+runMetricsAvailable=false;
+const degraded=await monthlyUsage(now);
+assert.deepEqual(degraded.cloudRun,{available:false});
+assert.equal(degraded.rows.length,5);
 console.log('Unlocked cap, separate password attempt limit and usage report passed');
 
 const metadata=globalThis.fetch;

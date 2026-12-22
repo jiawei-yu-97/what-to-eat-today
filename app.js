@@ -157,7 +157,27 @@ fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json()
       const heading=document.createElement('h3'); heading.textContent=data.month; output.append(heading);
       const list=document.createElement('ul');
       for (const row of data.rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${row.used} used of ${row.limit}; ${row.remaining} remaining`; list.append(item); }
-      output.append(list); message.textContent='';
+      output.append(list);
+      if (data.cloudRun) {
+        const title=document.createElement('h3'); title.textContent='Cloud Run'; output.append(title);
+        const rows=data.cloudRun.rows;
+        if (data.cloudRun.available && Array.isArray(rows) && rows.every(row=>typeof row.label==='string' && typeof row.unit==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key]) && row[key]>=0))) {
+          const format=value=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
+          const cloudList=document.createElement('ul');
+          for (const row of rows) {
+            const item=document.createElement('li');
+            item.textContent=`${row.label}: ${format(row.used)} used of ${format(row.limit)} ${row.unit}; ${format(row.remaining)} estimated remaining`;
+            cloudList.append(item);
+          }
+          output.append(cloudList);
+          const note=document.createElement('p');
+          note.textContent='Usage covers this service. Free allowances are shared across projects on the billing account, so remaining amounts are estimates. Cloud Monitoring may lag.';
+          output.append(note);
+        } else {
+          const unavailable=document.createElement('p'); unavailable.textContent='Cloud Run usage is unavailable. Please try again later.'; output.append(unavailable);
+        }
+      }
+      message.textContent='';
     } catch (error) { if (panel.open) message.textContent=error.message || 'Usage is unavailable. Please try again later.'; }
     finally { submit.disabled=false; }
   };

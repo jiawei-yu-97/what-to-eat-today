@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { checkUsage } from './quota.mjs';
-import { check, MONTHLY_PLACES_LIMITS } from './check-usage.mjs';
+import { check, cloudRunUsage, MONTHLY_PLACES_LIMITS } from './check-usage.mjs';
 const project=process.env.WTE_PROJECT || 'test';
 let verified=0;
 const base = 'https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents';
@@ -74,9 +74,13 @@ export async function verifyHuman(value,action,ip,siteKey=process.env.WTE_SITE_K
 export async function monthlyUsage(date = new Date()) {
   const month=pacificDay(date).slice(0,7);
   const name=root+'/quota/captcha-month-'+month;
-  const [counts, captcha]=await Promise.all([
-    check(project,await token(),fetch,date,false),
-    call(':batchGet',{method:'POST',body:JSON.stringify({documents:[name]})})
+  const access=await token();
+  const [counts, captcha, cloudRun]=await Promise.all([
+    check(project,access,fetch,date,false),
+    call(':batchGet',{method:'POST',body:JSON.stringify({documents:[name]})}),
+    cloudRunUsage(project,access,fetch,date)
+      .then(rows=>({available:true,rows}))
+      .catch(()=>({available:false}))
   ]);
   const record=captcha.find(row=>row.found?.name===name || row.missing===name);
   const assessments=record?.missing ? 0 : Number(record?.found?.fields?.count?.integerValue);
@@ -85,5 +89,5 @@ export async function monthlyUsage(date = new Date()) {
     ['Text Search','text'], ['Place Details','details'], ['Nearby Search','nearby'], ['Places Aggregate','aggregate']
   ].map(([label,key])=>({label,used:counts[key],limit:MONTHLY_PLACES_LIMITS[key]}));
   rows.push({label:'reCAPTCHA assessments',used:assessments,limit:CAPTCHA_MONTHLY_LIMIT});
-  return {month,rows:rows.map(row=>({...row,remaining:Math.max(0,row.limit-row.used)}))};
+  return {month,rows:rows.map(row=>({...row,remaining:Math.max(0,row.limit-row.used)})),cloudRun};
 }
