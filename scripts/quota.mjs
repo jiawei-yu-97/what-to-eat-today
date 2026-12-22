@@ -19,23 +19,26 @@ export async function checkUsage(date = new Date(), request = fetch) {
   const updated = Date.parse(run?.updated_at);
   if (run?.status !== "completed" || run?.conclusion !== "success" || run?.head_branch !== "main" || !Number.isFinite(updated) || updated > date.getTime() || date.getTime() - updated > 2 * 60 * 60 * 1000) throw Error("Usage check failed or stale");
 }
-export async function reserve(dir = root, date = new Date(), request = fetch) {
+export async function reserve(kind = "text", dir = root, date = new Date(), request = fetch) {
+  if (!["text", "details", "aggregate", "nearby"].includes(kind)) { request = arguments.length >= 3 ? date : fetch; date = arguments.length >= 2 ? dir : new Date(); dir = kind; kind = "text"; }
+  const limits = { text: [limit(date), 900], details: [145, 4500], aggregate: [145, 4500], nearby: [29, 900] };
+  const [dayLimit, monthLimit] = limits[kind];
   await checkUsage(date, request);
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(date);
-  const folder = join(dir, day);
-  const month = join(dir, "months", day.slice(0,7));
+  const folder = kind === "text" ? join(dir, day) : join(dir, kind, day);
+  const month = kind === "text" ? join(dir, "months", day.slice(0,7)) : join(dir, kind, "months", day.slice(0,7));
   await mkdir(month, { recursive: true });
   const used = (await readdir(month)).length;
-  if (used >= monthly) throw Error("Monthly search allowance exhausted");
+  if (used >= monthLimit) throw Error("Monthly search allowance exhausted");
   await mkdir(folder, { recursive: true });
-  for (let i = 0; i < limit(date); i++) {
+  for (let i = 0; i < dayLimit; i++) {
     try {
       await writeFile(join(folder, String(i)), "", { flag: "wx" });
       break;
     } catch (error) { if (error.code !== "EEXIST") throw error;
-      if (i === limit(date)-1) throw Error("Daily search allowance exhausted"); }
+      if (i === dayLimit-1) throw Error("Daily search allowance exhausted"); }
   }
-  for (let i = used; i < monthly; i++) {
+  for (let i = used; i < monthLimit; i++) {
     try {
       await writeFile(join(month, String(i)), "", { flag: "wx" });
       return;
