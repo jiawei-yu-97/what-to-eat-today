@@ -6,6 +6,11 @@ const GRANT_KEY = 'wte-quota-grant', STANDARD_LIMIT = 15, UNLOCKED_LIMIT = 75;
 let places = [], last = new Set(), generation = 0;
 const options = ['Chinese','Japanese','Korean','Thai','Indian','Italian','Mexican','Vietnamese','Greek','French','Middle Eastern','Caribbean'];
 for (const cuisine of options) { const label = document.createElement('label'), input = document.createElement('input'); input.type='checkbox'; input.value=cuisine; input.defaultChecked=true; label.append(input,cuisine); el('cuisines').append(label); }
+for (const [id,checked] of [['select-cuisines',true],['unselect-cuisines',false]]) {
+  el(id).onclick=()=>{
+    for (const input of document.querySelectorAll('#cuisines input')) input.checked=checked;
+  };
+}
 const day = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles'}).format(new Date());
 function readGrant() {
   try {
@@ -159,15 +164,16 @@ fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json()
     output.append(timestamp);
     const heading=document.createElement('h3'); heading.textContent=data.month; output.append(heading);
     const list=document.createElement('ul');
-    for (const row of data.rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${row.used} used of ${row.limit}; ${row.remaining} remaining`; list.append(item); }
+    const format=value=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
+    const usageText=row=>`${row.label}: ${format(row.used)}/${format(row.limit)}${row.unit?' '+row.unit:''} (${row.limit>0?Math.round(row.used/row.limit*100):0}%)`;
+    for (const row of data.rows) { const item=document.createElement('li'); item.textContent=usageText(row); list.append(item); }
     output.append(list);
     if (data.cloudRun) {
       const title=document.createElement('h3'); title.textContent='Cloud Run'; output.append(title);
       const rows=data.cloudRun.rows;
       if (data.cloudRun.available && Array.isArray(rows) && rows.every(row=>typeof row.label==='string' && typeof row.unit==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key]) && row[key]>=0))) {
-        const format=value=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
         const cloudList=document.createElement('ul');
-        for (const row of rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${format(row.used)} used of ${format(row.limit)} ${row.unit}; ${format(row.remaining)} estimated remaining`; cloudList.append(item); }
+        for (const row of rows) { const item=document.createElement('li'); item.textContent=usageText(row); cloudList.append(item); }
         output.append(cloudList);
         const note=document.createElement('p'); note.textContent='Usage covers this service. Free allowances are shared across projects on the billing account, so remaining amounts are estimates. Cloud Monitoring may lag.'; output.append(note);
       } else { const unavailable=document.createElement('p'); unavailable.textContent='Cloud Run usage is unavailable. Please try again later.'; output.append(unavailable); }

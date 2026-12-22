@@ -60,6 +60,10 @@ strong{font-size:23px;line-height:1.12;letter-spacing:-.04em}
 #drawer label{display:flex;gap:8px;align-items:center;margin:12px 0}
 #drawer select{margin-left:auto}
 #cuisines{display:grid;grid-template-columns:1fr 1fr;margin-bottom:18px}
+.cuisine-actions,.filter-actions{display:flex;gap:10px;justify-content:space-between}
+.cuisine-actions button{font-size:13px;padding:8px 12px}
+#drawer form{display:flex;flex-direction:column;min-height:100%}
+.filter-actions{margin-top:auto;padding-top:18px}
 input{accent-color:var(--red)}
 @media(max-width:820px){
 header{padding-top:24px}header a{font-size:16px}
