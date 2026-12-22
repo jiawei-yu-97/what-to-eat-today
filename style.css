@@ -74,3 +74,5 @@ footer{padding:8px 0 12px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #mode{font-size:12px;padding:8px 12px;border-width:1px}
 @media(max-width:420px){header{width:94%}header a{font-size:14px;gap:4px}#mode{font-size:11px;padding:7px}}
+
+.grecaptcha-badge{visibility:hidden}.recaptcha-note{font-size:11px}

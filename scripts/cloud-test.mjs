@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {reserve} from './cloud-quota.mjs';
+import {reserve,verifyHuman} from './cloud-quota.mjs';
 const counts = new Map();
 let writes = [];
 globalThis.fetch = async (url, options={}) => {
@@ -18,7 +18,7 @@ assert.equal(writes.length,4);
 await assert.rejects(reserve('details','client',new Date('2026-12-21T15:00:00Z')),/stale/);
 console.log('Cloud quota tests passed');
 
-for (const [kind,daily,monthly] of [['details',145,4500],['text',30,900]]) {
+for (const [kind,daily,monthly] of [['details',145,4500],['text',30,900],['captcha',200,6000]]) {
   for (const [period,maximum] of [['day-2026-12-21',daily],['month-2026-12',monthly]]) {
     counts.clear();
     const key='projects/'+(process.env.WTE_PROJECT||'test')+'/databases/(default)/documents/quota/'+kind+'-'+period;
@@ -32,3 +32,21 @@ counts.clear();
 for(let i=0;i<30;i++) await reserve(i%2?'text':'details','shared',new Date(+now+Math.floor(i/6)*60000));
 await assert.rejects(reserve('text','shared',new Date(+now+360000)),/Quota exhausted/);
 console.log('Global day/month and shared IP daily limits passed');
+
+const metadata=globalThis.fetch;
+let result, calls=0;
+globalThis.fetch=async(url,options)=>{
+  if(!url.endsWith('/assessments')) return metadata(url,options);
+  calls++; assert.equal(JSON.parse(options.body).event.expectedAction,'details');
+  return {ok:true,json:async()=>result};
+};
+const verify=(value='x'.repeat(100),claim=async kind=>assert.equal(kind,'captcha'))=>verifyHuman(value,'details','client','public-test',claim);
+assert.equal(await verify(''),false);
+await assert.rejects(verify(undefined,async()=>{throw Error('Quota exhausted')}),/Quota exhausted/);
+assert.equal(calls,0);
+const t={valid:true,hostname:'jiawei-yu-97.github.io',action:'details'};
+for (const [patch,score,allowed] of [[{},0.5,true],[{},0.3,false],[{valid:false},1,false],[{hostname:'invalid.example'},1,false],[{action:'filter'},1,false],[{},undefined,false]]) {
+  result={tokenProperties:{...t,...patch},riskAnalysis:{score}};
+  assert.equal(await verify(),allowed);
+}
+console.log('Verification identity, action, score and cap passed');

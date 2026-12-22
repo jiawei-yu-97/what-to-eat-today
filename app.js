@@ -1,6 +1,7 @@
 "use strict";
 const el = id => document.getElementById(id), city = el('city'), pick = el('pick'), status = el('status'), results = el('results'), dialog = el('dialog');
-const API = location.hostname==='127.0.0.1' ? '' : 'https://wte-api-q4lxklcdsq-uc.a.run.app', KEY = 'wte-google-quota-v1', LIMIT = 15;
+const LOCAL = ['127.0.0.1','localhost'].includes(location.hostname), SITE_KEY = '6Lfs_00uAAAAAFWcgPTp9-xNHayohXICAVD69MDP';
+const API = LOCAL ? '' : 'https://wte-api-q4lxklcdsq-uc.a.run.app', KEY = 'wte-google-quota-v1', LIMIT = 15;
 let places = [], last = new Set(), generation = 0;
 const options = ['Chinese','Japanese','Korean','Thai','Indian','Italian','Mexican','Vietnamese','Greek','French','Middle Eastern','Caribbean'];
 for (const cuisine of options) { const label = document.createElement('label'), input = document.createElement('input'); input.type='checkbox'; input.value=cuisine; input.defaultChecked=true; label.append(input,cuisine); el('cuisines').append(label); }
@@ -12,8 +13,16 @@ async function call(path, body) {
   return navigator.locks.request(KEY, async () => {
     let q=readQuota(); if (q.used+3>LIMIT) throw Error('Daily Google request limit reached.');
     const delay=3000-(Date.now()-q.last); if (delay>0) await new Promise(resolve=>setTimeout(resolve,delay));
+    let token;
+    if (!LOCAL) {
+      try {
+        if (!window.grecaptcha?.enterprise) throw Error();
+        token = await Promise.race([new Promise((resolve, reject) => window.grecaptcha.enterprise.ready(() => window.grecaptcha.enterprise.execute(SITE_KEY, {action: path.slice(1)}).then(resolve, reject))), new Promise((_, reject) => setTimeout(() => reject(Error()), 10000))]);
+        if (!token) throw Error();
+      } catch { throw Error('Security verification unavailable. Please try again later.'); }
+    }
     q=readQuota(); q.used+=3; q.last=Date.now(); localStorage.setItem(KEY,JSON.stringify(q)); showQuota();
-    const response=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(45000),body:JSON.stringify(body)});
+    const response=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json',...(token ? {'X-Recaptcha-Token':token} : {})},signal:AbortSignal.timeout(45000),body:JSON.stringify(body)});
     if(response.status===429) throw Error('Request limit reached. Try later or clear filters.'); if (!response.ok) throw Error('Google request unavailable.'); const rows=await response.json(); if (!Array.isArray(rows)) throw Error('Invalid response.'); return rows;
   });
 }

@@ -13,3 +13,5 @@ Cloud Run requires a fresh successful usage workflow and Firestore transactions.
 ## Verification
 
 Run node scripts/test-expand.mjs, node scripts/test-usage.mjs, node scripts/test-rebuild.mjs, node scripts/build-pages.mjs and node scripts/test-pages.mjs dist --release.
+
+Public requests require a one-use reCAPTCHA Enterprise token for the matching action and Pages hostname, with a minimum score of 0.5. The browser site ID is public. Cloud Run uses workload identity for assessments and Secret Manager for Places. Firestore reserves an assessment before calling Google, with ceilings of 200/day and 6,000/month plus 3/minute and 15/day per IP. Missing, invalid or unavailable verification blocks Places. The loopback development server does not require browser verification.
