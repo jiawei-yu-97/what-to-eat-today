@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalize, buildTextSearchRequest } from './rebuild.mjs';
+import { cacheFile, normalize, buildTextSearchRequest } from './rebuild.mjs';
 const now = Date.parse('2026-12-21T00:00:00Z');
 const place = { id: 'a', location: { latitude: 44, longitude: -79 }, rating: 3.5, userRatingCount: 20, businessStatus: 'OPERATIONAL', currentOpeningHours: { openNow: true }, primaryType: 'chinese_restaurant', displayName: { text: 'Example' } };
 const batch = (places, fetchedAt = '2026-12-20T00:00:00Z', searchCity = 'Aurora') => ({ places, fetchedAt, searchCity });
@@ -88,3 +88,20 @@ await assert.rejects(reserve(monthDir,end), /Monthly/);
 await reserve(monthDir,new Date("2027-02-01T08:00:00Z"));
 await rm(monthDir,{recursive:true});
 console.log("Monthly slot 900, concurrent cutoff and Pacific reset passed.");
+
+assert.deepEqual(cacheFile(rows).places, [{id:"a",searchCity:"Aurora",latlon:[44,-79]}]);
+
+let requests=0;
+const filtered = {rating:4,price:2,cuisines:['Japanese']};
+const responder=async (_,options)=>{
+  requests++;
+  const body=JSON.parse(options.body);
+  assert.equal(body.minRating,4);
+  assert.deepEqual(body.priceLevels,['PRICE_LEVEL_MODERATE']);
+  const ok={...place,rating:4,priceLevel:'PRICE_LEVEL_MODERATE',types:['japanese_restaurant']};
+  return {ok:true,json:async()=>({places:[ok,{...ok,id:'b',rating:3.9},{...ok,id:'c',types:[]},{...ok,id:'d',priceLevel:'PRICE_LEVEL_EXPENSIVE'}]})};
+};
+assert.deepEqual((await search('Aurora',env,responder,async()=>{},filtered)).map(p=>p.id),['a']);
+await assert.rejects(search('Aurora',env,responder,async()=>{throw Error('blocked')},filtered),/blocked/);
+assert.equal(requests,1);
+console.log('Cuisine, price, rating and blocked requests passed.');

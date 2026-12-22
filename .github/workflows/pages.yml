@@ -21,6 +21,8 @@ jobs:
           node-version: '24'
       - run: |
           node --check app.js
+          node --check scripts/serve.mjs
+          node scripts/test-usage.mjs
           node --check scripts/rebuild.mjs
           node scripts/test-rebuild.mjs
           node scripts/quota.mjs

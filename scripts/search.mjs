@@ -1,13 +1,24 @@
 import { reserve } from "./quota.mjs";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
-import { buildTextSearchRequest, normalize } from "./rebuild.mjs";
+import { buildTextSearchRequest, normalize, cacheFile } from "./rebuild.mjs";
 import { pathToFileURL } from "node:url";
 
-export async function search(searchCity, env = process.env, request = fetch, claim = reserve) {
+export async function search(searchCity, env = process.env, request = fetch, claim = reserve, filters = null) {
   if (env.WTE_ENABLE_GOOGLE !== "true" || !env.GOOGLE_PLACES_SERVER_KEY) {
     throw Error("Google requests disabled. No search made.");
   }
-  const { body, fieldMask } = buildTextSearchRequest(searchCity);
+  let { body, fieldMask } = buildTextSearchRequest(searchCity);
+  if (filters) {
+    const {rating,price,cuisines} = filters;
+    const allowed = ['Chinese','Japanese','Korean','Thai','Indian','Italian','Mexican','Vietnamese','Greek','French','Middle Eastern','Caribbean'];
+    if (![3.5,4,4.5].includes(rating) || ![0,1,2,3,4].includes(price) || !Array.isArray(cuisines) || !cuisines.length || cuisines.some(c=>!allowed.includes(c))) throw Error("Invalid filters");
+    const custom = new Set(cuisines).size < allowed.length;
+    if (!custom && !price && rating===3.5) throw Error("Use the local shortlist");
+    if (custom) body.textQuery = cuisines.join(" or ") + " " + body.textQuery;
+    body.minRating = rating;
+    if (price) body.priceLevels = [["","PRICE_LEVEL_INEXPENSIVE","PRICE_LEVEL_MODERATE","PRICE_LEVEL_EXPENSIVE","PRICE_LEVEL_VERY_EXPENSIVE"][price]];
+    fieldMask += ",places.priceLevel,places.types";
+  }
   const fetchedAt = new Date().toISOString();
   const places = [];
   const tokens = new Set();
@@ -22,7 +33,10 @@ export async function search(searchCity, env = process.env, request = fetch, cla
     });
     if (!response.ok) throw Error("Search failed with HTTP " + response.status);
     const page = await response.json();
-    places.push(...(page.places ?? []));
+    places.push(...(page.places ?? []).filter(p => !filters || (
+      p.rating >= filters.rating && (!filters.price || body.priceLevels.includes(p.priceLevel)) &&
+      (new Set(filters.cuisines).size === 12 || filters.cuisines.some(c => p.types?.includes(c.toLowerCase().replaceAll(" ","_")+"_restaurant")))
+    )));
     pageToken = page.nextPageToken;
     if (pageToken && (tokens.has(pageToken) || tokens.size >= 2)) throw Error("Incomplete pagination");
     if (pageToken) tokens.add(pageToken);
@@ -44,12 +58,12 @@ async function main(city) {
     return { places: [] };
   });
   const keep = old.places.filter(row => {
-    const age = Date.now() - Date.parse(row.fetchedAt);
+    const age = Date.now() - Date.parse(row.fetchedAt ?? old.fetchedAt);
     return !areas.includes(row.searchCity) && age >= 0 && age < 30 * 86400000;
   });
-  const places = [...new Map([...keep, ...rows].map(row => [row.id, row])).values()];
+  const places = [...new Map([...keep.map(p=>({...p,fetchedAt:p.fetchedAt??old.fetchedAt})), ...rows].map(row => [row.id, row])).values()];
   await mkdir("data", { recursive: true });
-  await writeFile(file + ".tmp", JSON.stringify({ places }), { mode: 0o600 });
+  await writeFile(file + ".tmp", JSON.stringify(cacheFile(places)), { mode: 0o600 });
   await rename(file + ".tmp", file);
   if (areas.length === 3) {
     const ids = places.map(({ id, searchCity }) => ({ id, searchCity }));

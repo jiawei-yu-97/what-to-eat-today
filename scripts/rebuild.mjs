@@ -25,13 +25,17 @@ export function normalize(batches, now = Date.now()) {
   }
   return { places: [...found.values()].map(x => x.value) };
 }
+export function cacheFile(rows) {
+  const fetchedAt = rows.map(p=>p.fetchedAt).sort()[0];
+  return { fetchedAt, places: rows.map(p=>({id:p.id, searchCity:p.searchCity, latlon:p.latlon ?? [p.lat,p.lng]})) };
+}
 async function main() {
   const files = process.argv.slice(2);
   if (!files.length) throw new Error('Usage: node scripts/rebuild.mjs <response.json> [...response.json]');
   const batches = (await Promise.all(files.map(async f => JSON.parse(await readFile(f, 'utf8'))))).flat();
   const output = resolve('data/google-cache.json');
   await mkdir(dirname(output), { recursive: true });
-  await writeFile(output, JSON.stringify(normalize(batches), null, 2) + '\n');
+  await writeFile(output, JSON.stringify(cacheFile(normalize(batches).places), null, 2) + '\n');
   console.log(`Wrote ${output}`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(e => { console.error(e.message); process.exitCode = 1; });
