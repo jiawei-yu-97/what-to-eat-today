@@ -137,47 +137,89 @@ fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json()
   const panel=el('usage-dialog'), form=el('usage-form'), password=el('usage-password'), message=el('usage-status'), output=el('usage-results'), submit=el('usage-submit'), open=el('usage-open');
   document.querySelector('footer').append(' ',open);
   open.hidden=LOCAL;
-  open.onclick=()=>{ message.textContent=''; output.replaceChildren(); panel.showModal(); password.focus(); };
-  el('usage-close').onclick=()=>panel.close();
-  panel.addEventListener('close',()=>{ password.value=''; output.replaceChildren(); message.textContent=''; });
-  form.onsubmit=async event=>{
-    event.preventDefault(); if (submit.disabled) return;
-    submit.disabled=true; message.textContent='Loading usage…'; output.replaceChildren();
+  let grant='', expires=0, refreshAfter=0, snapshot=null, pending=false, expiryTimer, refreshTimer;
+  function expire() {
+    clearTimeout(expiryTimer); clearTimeout(refreshTimer);
+    grant=''; expires=0; snapshot=null; output.replaceChildren(); form.hidden=false;
+    if (panel.open) message.textContent='Session expired. Enter your password again.';
+  }
+  function refreshUsage() {
+    clearTimeout(refreshTimer);
+    if (!panel.open || !grant || Date.now()>=expires) return;
+    if (Date.now()<refreshAfter) {
+      if (refreshAfter<expires) refreshTimer=setTimeout(refreshUsage,refreshAfter-Date.now());
+      return;
+    }
+    loadUsage({}, {'X-Usage-Grant':grant});
+  }
+  function show(data) {
+    output.replaceChildren();
+    const timestamp=document.createElement('p');
+    timestamp.textContent='Last updated: '+new Date(data.updatedAt).toLocaleString();
+    output.append(timestamp);
+    const heading=document.createElement('h3'); heading.textContent=data.month; output.append(heading);
+    const list=document.createElement('ul');
+    for (const row of data.rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${row.used} used of ${row.limit}; ${row.remaining} remaining`; list.append(item); }
+    output.append(list);
+    if (data.cloudRun) {
+      const title=document.createElement('h3'); title.textContent='Cloud Run'; output.append(title);
+      const rows=data.cloudRun.rows;
+      if (data.cloudRun.available && Array.isArray(rows) && rows.every(row=>typeof row.label==='string' && typeof row.unit==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key]) && row[key]>=0))) {
+        const format=value=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
+        const cloudList=document.createElement('ul');
+        for (const row of rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${format(row.used)} used of ${format(row.limit)} ${row.unit}; ${format(row.remaining)} estimated remaining`; cloudList.append(item); }
+        output.append(cloudList);
+        const note=document.createElement('p'); note.textContent='Usage covers this service. Free allowances are shared across projects on the billing account, so remaining amounts are estimates. Cloud Monitoring may lag.'; output.append(note);
+      } else { const unavailable=document.createElement('p'); unavailable.textContent='Cloud Run usage is unavailable. Please try again later.'; output.append(unavailable); }
+    }
+  }
+  async function loadUsage(payload, headers, authenticating=false) {
+    if (pending) return;
+    pending=true; submit.disabled=true; message.textContent='Loading usage…';
     try {
-      const payload=JSON.stringify({password:password.value}); password.value='';
-      const token=await captchaToken('usage');
-      const response=await fetch(API+'/usage',{method:'POST',headers:{'Content-Type':'application/json','X-Recaptcha-Token':token},signal:AbortSignal.timeout(20000),body:payload});
-      if (response.status===401) throw Error('That password didn’t match.');
+      const response=await fetch(API+'/usage',{method:'POST',headers:{'Content-Type':'application/json',...headers},signal:AbortSignal.timeout(20000),body:JSON.stringify(payload)});
+      if (response.status===401) { if (!authenticating) expire(); throw Error(authenticating?'That password didn’t match.':'Session expired. Enter your password again.'); }
       if (response.status===403) throw Error('Security verification failed. Please try again.');
-      if (response.status===429) throw Error('Too many requests. Try again later.');
+      if (response.status===429) {
+        const {error}=await response.json().catch(()=>({}));
+        if (error==='usage-password-day') throw Error('Five incorrect attempts today. Try again after midnight Pacific time.');
+        throw Error('Too many requests. Try again later.');
+      }
       if (!response.ok) throw Error('Usage is unavailable. Please try again later.');
       const data=await response.json();
-      if (!/^\d{4}-\d{2}$/.test(data.month) || !Array.isArray(data.rows) || !data.rows.every(row=>typeof row.label==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key])))) throw Error('Usage is unavailable. Please try again later.');
-      if (!panel.open) return;
-      const heading=document.createElement('h3'); heading.textContent=data.month; output.append(heading);
-      const list=document.createElement('ul');
-      for (const row of data.rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${row.used} used of ${row.limit}; ${row.remaining} remaining`; list.append(item); }
-      output.append(list);
-      if (data.cloudRun) {
-        const title=document.createElement('h3'); title.textContent='Cloud Run'; output.append(title);
-        const rows=data.cloudRun.rows;
-        if (data.cloudRun.available && Array.isArray(rows) && rows.every(row=>typeof row.label==='string' && typeof row.unit==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key]) && row[key]>=0))) {
-          const format=value=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
-          const cloudList=document.createElement('ul');
-          for (const row of rows) {
-            const item=document.createElement('li');
-            item.textContent=`${row.label}: ${format(row.used)} used of ${format(row.limit)} ${row.unit}; ${format(row.remaining)} estimated remaining`;
-            cloudList.append(item);
-          }
-          output.append(cloudList);
-          const note=document.createElement('p');
-          note.textContent='Usage covers this service. Free allowances are shared across projects on the billing account, so remaining amounts are estimates. Cloud Monitoring may lag.';
-          output.append(note);
-        } else {
-          const unavailable=document.createElement('p'); unavailable.textContent='Cloud Run usage is unavailable. Please try again later.'; output.append(unavailable);
-        }
+      if (!/^\d{4}-\d{2}$/.test(data.month) || !Array.isArray(data.rows) || !data.rows.every(row=>typeof row.label==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key]))) || !Number.isFinite(Date.parse(data.updatedAt)) || !Number.isFinite(Date.parse(data.refreshAfter))) throw Error('Usage is unavailable. Please try again later.');
+      if (authenticating) {
+        if (typeof data.grant!=='string' || !Number.isFinite(Date.parse(data.expiresAt)) || Date.parse(data.expiresAt)<=Date.now()) throw Error('Usage is unavailable. Please try again later.');
+        grant=data.grant; expires=Date.parse(data.expiresAt); clearTimeout(expiryTimer);
+        expiryTimer=setTimeout(expire,Math.max(0,expires-Date.now()));
       }
-      message.textContent='';
+      if (!grant || Date.now()>=expires) {expire();return;}
+      refreshAfter=Date.parse(data.refreshAfter); snapshot=data; form.hidden=true;
+      if (panel.open) {show(data);message.textContent='';}
+    } catch(error) {
+      if (!authenticating && grant) refreshAfter=Date.now()+5*60_000;
+      if (panel.open) message.textContent=error.message || 'Usage is unavailable. Please try again later.';
+    } finally {
+      pending=false; submit.disabled=false;
+      if (grant && panel.open && Date.now()<refreshAfter) refreshUsage();
+    }
+  }
+  open.onclick=()=>{
+    message.textContent=''; panel.showModal();
+    if (grant && Date.now()<expires && snapshot) {
+      form.hidden=true; show(snapshot);
+      refreshUsage();
+    } else {expire(); message.textContent='';password.focus();}
+  };
+  el('usage-close').onclick=()=>panel.close();
+  panel.addEventListener('close',()=>{ clearTimeout(refreshTimer); password.value=''; output.replaceChildren(); message.textContent=''; });
+  form.onsubmit=async event=>{
+    event.preventDefault(); if (submit.disabled) return;
+    submit.disabled=true; message.textContent='Checking password…'; output.replaceChildren();
+    try {
+      const value=password.value; password.value='';
+      const token=await captchaToken('usage');
+      await loadUsage({password:value},{'X-Recaptcha-Token':token},true);
     } catch (error) { if (panel.open) message.textContent=error.message || 'Usage is unavailable. Please try again later.'; }
     finally { submit.disabled=false; }
   };

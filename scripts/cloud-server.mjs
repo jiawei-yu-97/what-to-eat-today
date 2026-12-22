@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { search } from './search.mjs';
 import { details } from './details.mjs';
-import { monthlyUsage, pacificDay, QuotaError, reserve, verifyHuman } from './cloud-quota.mjs';
+import { cachedMonthlyUsage, checkUsagePasswordAttempt, pacificDay, QuotaError, reserve, verifyHuman } from './cloud-quota.mjs';
 const origin = 'https://jiawei-yu-97.github.io';
 const idPattern = /^[A-Za-z0-9_-]{1,200}$/;
 const cache = JSON.parse(await readFile(new URL('../shortlist.json', import.meta.url)));
@@ -19,12 +19,22 @@ const verifiers = {
 const passwordVerifier = (purpose,password) => createHmac('sha256',signingKey).update(`password:${purpose}:${password}`).digest();
 const digest = value => createHash('sha256').update(value).digest();
 const signGrant = (ip, day) => createHmac('sha256',signingKey).update(JSON.stringify([day,ip])).digest('base64url');
+const usageSessionMs=30*60_000;
+const signUsageGrant=(ip,expires)=>createHmac('sha256',signingKey)
+  .update(JSON.stringify(['usage-session',ip,expires,verifiers.usage.toString('base64')])).digest('base64url');
+function validUsageGrant(value,ip,time) {
+  if (typeof value!=='string' || !/^\d{13}\.[\w-]{43}$/.test(value)) return false;
+  const [expiry,signature]=value.split('.');
+  const expires=Number(expiry);
+  return expires>time && expires<=time+usageSessionMs &&
+    timingSafeEqual(digest(signature),digest(signUsageGrant(ip,expires)));
+}
 const validKeys = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
 let minute=0, attempts=0;
 const server = http.createServer(async (req,res)=>{
   const send=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin'});res.end(JSON.stringify(value));};
   if (req.headers.origin!==origin) return send(403,{error:'Forbidden'});
-  if(req.method==='OPTIONS') {res.writeHead(204,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type, X-Recaptcha-Token, X-Quota-Grant','Vary':'Origin'});return res.end();}
+  if(req.method==='OPTIONS') {res.writeHead(204,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type, X-Recaptcha-Token, X-Quota-Grant, X-Usage-Grant','Vary':'Origin'});return res.end();}
   if(req.method!=='POST' || !['/filter','/details','/unlock','/usage'].includes(req.url) || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')) return send(400,{error:'Invalid request'});
   let placesReserved=0;
   try {
@@ -43,12 +53,23 @@ const server = http.createServer(async (req,res)=>{
     if (req.url==='/unlock' || req.url==='/usage') {
       const action=req.url.slice(1), verifier=verifiers[action];
       if (signingKey.length!==32 || verifier.length!==32) return send(503,{error:'Access unavailable'});
+      if (action==='usage' && req.headers['x-usage-grant']!==undefined) {
+        if (!validKeys(body,[])) return send(400,{error:'Invalid usage request'});
+        if (!validUsageGrant(req.headers['x-usage-grant'],ip,date.getTime())) return send(401,{error:'Usage session expired'});
+        return send(200,await cachedMonthlyUsage(date));
+      }
       if (!validKeys(body,['password']) || typeof body.password !== 'string' || !body.password || body.password.length>128)
         return send(400,{error:'Invalid password input'});
       if (!await verifyHuman(req.headers['x-recaptcha-token'],action,ip)) throw Error('Verification rejected');
-      await reserve(action,ip,date);
-      if (!timingSafeEqual(passwordVerifier(action,body.password),verifier)) return send(401,{error:'Incorrect password'});
-      if (action==='usage') return send(200,await monthlyUsage(date));
+      const correct=timingSafeEqual(passwordVerifier(action,body.password),verifier);
+      if (action==='usage') {
+        await checkUsagePasswordAttempt(ip,correct,date);
+        if (!correct) return send(401,{error:'Incorrect password'});
+        const report=await cachedMonthlyUsage(date), expires=Date.now()+usageSessionMs;
+        return send(200,{...report,grant:expires+'.'+signUsageGrant(ip,expires),expiresAt:new Date(expires).toISOString()});
+      }
+      await reserve('unlock',ip,date);
+      if (!correct) return send(401,{error:'Incorrect password'});
       return send(200,{day,grant:signGrant(ip,day)});
     }
     if (grant && !unlocked) return send(401,{error:'Unlock expired'});

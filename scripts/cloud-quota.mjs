@@ -28,12 +28,11 @@ export async function reserve(kind, ip, date = new Date(), unlocked = false) {
   const day = pacificDay(date);
   const hash = createHash('sha256').update(ip).digest('hex');
   const minute = Math.floor(date.getTime()/60000);
-  const scope=kind==='captcha'?'verification':(['unlock','usage'].includes(kind)?kind+'-ip':'ip');
+  const scope=kind==='captcha'?'verification':(kind==='unlock'?'unlock-ip':'ip');
   const names = [`quota/${kind}-day-${day}`,`quota/${kind}-month-${day.slice(0,7)}`,`quota/${scope}-day-${day}-${hash}`,`quota/${scope}-minute-${minute}-${hash}`];
   const limits = {
     captcha: [200,CAPTCHA_MONTHLY_LIMIT,unlocked?75:15,unlocked?8:3],
     unlock: [50,500,5,2],
-    usage: [20,200,5,2],
     details: [145,MONTHLY_PLACES_LIMITS.details,unlocked?75:30,unlocked?15:6],
     text: [30,MONTHLY_PLACES_LIMITS.text,unlocked?75:30,unlocked?15:6]
   }[kind];
@@ -53,6 +52,39 @@ export async function reserve(kind, ip, date = new Date(), unlocked = false) {
       return;
     } catch(e) { await call(':rollback',{method:'POST',body:JSON.stringify({transaction:tx.transaction})}).catch(()=>{}); if (e instanceof QuotaError || attempt===1) throw e; }
   }
+}
+
+async function updateUsageDocument(name, update) {
+  for (let attempt=0; attempt<2; attempt++) {
+    const tx=await call(':beginTransaction',{method:'POST',body:'{}'});
+    const rollback=()=>call(':rollback',{method:'POST',body:JSON.stringify({transaction:tx.transaction})});
+    try {
+      const rows=await call(':batchGet',{method:'POST',body:JSON.stringify({documents:[name],transaction:tx.transaction})});
+      const record=rows.find(row=>row.found?.name===name || row.missing===name);
+      if (!record) throw Error('Incomplete usage read');
+      const {fields,value}=update(record.found?.fields ?? {});
+      if (fields) {
+        await call(':commit',{method:'POST',body:JSON.stringify({transaction:tx.transaction,writes:[{update:{name,fields}}]})});
+      } else {
+        await rollback();
+      }
+      return value;
+    } catch (error) {
+      await rollback().catch(()=>{});
+      if (error instanceof QuotaError || attempt===1) throw error;
+    }
+  }
+}
+
+export async function checkUsagePasswordAttempt(ip, correct, date=new Date()) {
+  const hash=createHash('sha256').update(ip).digest('hex');
+  const name=root+'/quota/usage-failed-'+pacificDay(date)+'-'+hash;
+  await updateUsageDocument(name, fields=>{
+    const failures=Number(fields.count?.integerValue ?? 0);
+    if (!Number.isSafeInteger(failures) || failures<0) throw Error('Invalid password counter');
+    if (failures>=5) throw new QuotaError('usage-password-day');
+    return correct ? {} : {fields:{count:{integerValue:String(failures+1)}}};
+  });
 }
 
 export async function verifyHuman(value,action,ip,siteKey=process.env.WTE_SITE_KEY,claim=reserve) {
@@ -90,4 +122,44 @@ export async function monthlyUsage(date = new Date()) {
   ].map(([label,key])=>({label,used:counts[key],limit:MONTHLY_PLACES_LIMITS[key]}));
   rows.push({label:'reCAPTCHA assessments',used:assessments,limit:CAPTCHA_MONTHLY_LIMIT});
   return {month,rows:rows.map(row=>({...row,remaining:Math.max(0,row.limit-row.used)})),cloudRun};
+}
+
+const USAGE_REFRESH_MS=5*60_000;
+const snapshotName=root+'/quota/monthly-usage-snapshot';
+let pendingUsage;
+async function refreshMonthlyUsage(date) {
+  const time=date.getTime(), month=pacificDay(date).slice(0,7);
+  const claim=await updateUsageDocument(snapshotName, fields=>{
+    const refreshAt=Number(fields.refreshAt?.integerValue ?? 0);
+    const snapshot=JSON.parse(fields.snapshot?.stringValue ?? 'null');
+    if (!Number.isSafeInteger(refreshAt) || refreshAt<0) throw Error('Invalid usage refresh time');
+    if (refreshAt>time) return {value:{refreshAt,snapshot}};
+    const next=time+USAGE_REFRESH_MS;
+    return {
+      fields:{...fields,refreshAt:{integerValue:String(next)}},
+      value:{refreshAt:next,snapshot,refresh:true}
+    };
+  });
+  let {snapshot}=claim;
+  if (claim.refresh) {
+    try {
+      const updated={...await monthlyUsage(date),updatedAt:date.toISOString()};
+      await updateUsageDocument(snapshotName, fields=>{
+        if (Number(fields.refreshAt?.integerValue)!==claim.refreshAt) return {};
+        return {fields:{...fields,snapshot:{stringValue:JSON.stringify(updated)}}};
+      });
+      snapshot=updated;
+    } catch (error) {
+      if (snapshot?.month!==month) throw error;
+    }
+  }
+  if (snapshot?.month!==month) throw Error('Monthly usage temporarily unavailable');
+  return {...snapshot,refreshAfter:new Date(claim.refreshAt).toISOString()};
+}
+
+export async function cachedMonthlyUsage(date=new Date()) {
+  if (pendingUsage) return pendingUsage;
+  pendingUsage=refreshMonthlyUsage(date);
+  try { return await pendingUsage; }
+  finally { pendingUsage=undefined; }
 }

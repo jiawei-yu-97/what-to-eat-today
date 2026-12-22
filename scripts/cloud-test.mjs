@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import {monthlyUsage,reserve,verifyHuman} from './cloud-quota.mjs';
+import http from 'node:http';
+import {createHmac} from 'node:crypto';
+import {cachedMonthlyUsage,checkUsagePasswordAttempt,monthlyUsage,reserve,verifyHuman} from './cloud-quota.mjs';
 const counts = new Map();
+const documents = new Map();
 let writes = [];
 let runMetricsAvailable=true;
+let placesReports=0;
 globalThis.fetch = async (url, options={}) => {
   url=String(url);
   if (url.startsWith('http://metadata.')) return {ok:true,json:async()=>({access_token:'test'})};
@@ -20,12 +24,25 @@ globalThis.fetch = async (url, options={}) => {
       const nextPageToken=filter.includes('request_count') && firstPage?'next':undefined;
       return {ok:true,json:async()=>({timeSeries:[{points:[{value}]}],nextPageToken})};
     }
+    placesReports++;
     return {ok:true,json:async()=>({timeSeries:[{resource:{labels:{service:'places.googleapis.com',method:'SearchText'}},points:[{value:{int64Value:'125'}}]}]})};
   }
   const body=JSON.parse(options.body);
   if (url.endsWith(':beginTransaction')) return {ok:true,json:async()=>({transaction:'tx'})};
-  if (url.endsWith(':batchGet')) return {ok:true,json:async()=>body.documents.map(name=>counts.has(name)?{found:{name,fields:{count:{integerValue:String(counts.get(name))},until:{integerValue:String(Date.now()+10000)}}}}:{missing:name})};
-  if (url.endsWith(':commit')) {writes=body.writes;for(const w of writes) counts.set(w.update.name,Number(w.update.fields.count?.integerValue||1));return {ok:true,json:async()=>({})};}
+  if (url.endsWith(':batchGet')) return {ok:true,json:async()=>body.documents.map(name=>{
+    if (counts.has(name)) return {found:{name,fields:{count:{integerValue:String(counts.get(name))}}}};
+    if (documents.has(name)) return {found:{name,fields:documents.get(name)}};
+    return {missing:name};
+  })};
+  if (url.endsWith(':commit')) {
+    writes=body.writes;
+    for (const {update} of writes) {
+      if (update.fields.count) counts.set(update.name,Number(update.fields.count.integerValue));
+      else documents.set(update.name,update.fields);
+    }
+    return {ok:true,json:async()=>({})};
+  }
+  if (url.endsWith(':rollback')) return {ok:true,json:async()=>({})};
   throw Error('Unexpected URL '+url);
 };
 const now=new Date('2026-12-21T12:00:00Z');
@@ -74,6 +91,26 @@ assert.deepEqual(degraded.cloudRun,{available:false});
 assert.equal(degraded.rows.length,5);
 console.log('Unlocked cap, separate password attempt limit and usage report passed');
 
+for(let i=0;i<5;i++) {
+  await checkUsagePasswordAttempt('usage-client',true,now);
+  await checkUsagePasswordAttempt('usage-client',false,now);
+}
+for(const correct of [false,true]) {
+  await assert.rejects(checkUsagePasswordAttempt('usage-client',correct,now),{scope:'usage-password-day'});
+}
+await checkUsagePasswordAttempt('other-client',true,now);
+await checkUsagePasswordAttempt('usage-client',true,new Date(+now+86_400_000));
+
+const before=placesReports;
+const [firstSnapshot, concurrent]=await Promise.all([cachedMonthlyUsage(now),cachedMonthlyUsage(now)]);
+assert.deepEqual(firstSnapshot,concurrent);
+assert.equal(firstSnapshot.updatedAt,now.toISOString());
+assert.deepEqual(await cachedMonthlyUsage(new Date(+now+299_999)),firstSnapshot);
+assert.equal(placesReports,before+1);
+assert.equal((await cachedMonthlyUsage(new Date(+now+300_000))).updatedAt,firstSnapshot.refreshAfter);
+assert.equal(placesReports,before+2);
+console.log('Only failed passwords count, Pacific rollover and five-minute snapshot refresh passed');
+
 const metadata=globalThis.fetch;
 let result, calls=0;
 globalThis.fetch=async(url,options)=>{
@@ -91,3 +128,37 @@ for (const [patch,score,allowed] of [[{},0.5,true],[{},0.3,false],[{valid:false}
   assert.equal(await verify(),allowed);
 }
 console.log('Verification identity, action, score and cap passed');
+
+const key=Buffer.alloc(32,7), testPassword='synthetic-test-password';
+const usageVerifier=createHmac('sha256',key).update('password:usage:'+testPassword).digest('base64');
+process.env.WTE_QUOTA_UNLOCK=JSON.stringify({signingKey:key.toString('base64'),usageVerifier});
+process.env.WTE_SITE_KEY='public-test';
+let handler, assessments=0;
+http.createServer=fn=>{handler=fn;return {listen(){}};};
+globalThis.fetch=async (url,options)=>{
+  if (!String(url).endsWith('/assessments')) return metadata(url,options);
+  assessments++;
+  return {ok:true,json:async()=>({tokenProperties:{...t,action:'usage'},riskAnalysis:{score:0.9}})};
+};
+await import('./cloud-server.mjs');
+async function usageRequest(body,header={},ip='test-ip') {
+  const req={url:'/usage',method:'POST',headers:{
+    origin:'https://jiawei-yu-97.github.io','content-type':'application/json','x-forwarded-for':ip,...header
+  },async *[Symbol.asyncIterator](){yield JSON.stringify(body);}};
+  const response={};
+  await handler(req,{writeHead(status){response.status=status;},end(payload){response.body=JSON.parse(payload);}});
+  return response;
+}
+const login=await usageRequest({password:testPassword},{'x-recaptcha-token':'x'.repeat(100)});
+assert.equal(login.status,200);
+assert.ok(Date.parse(login.body.expiresAt)-Date.now()>29*60_000);
+const grantHeader={'x-usage-grant':login.body.grant};
+const refreshed=await usageRequest({},grantHeader);
+assert.equal(refreshed.status,200);
+assert.equal(refreshed.body.updatedAt,login.body.updatedAt);
+assert.equal(await usageRequest({},grantHeader,'different-ip').then(r=>r.status),401);
+const past=Date.now()-1000;
+const signature=createHmac('sha256',key).update(JSON.stringify(['usage-session','test-ip',past,usageVerifier])).digest('base64url');
+assert.equal(await usageRequest({}, {'x-usage-grant':past+'.'+signature}).then(r=>r.status),401);
+assert.equal(assessments,1);
+console.log('Usage route issues 30-minute grants and rejects expired or different-IP grants');
