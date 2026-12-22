@@ -5,4 +5,3 @@ COPY shortlist.json ./shortlist.json
 ENV NODE_ENV=production
 USER node
 CMD ["node", "scripts/cloud-server.mjs"]
-

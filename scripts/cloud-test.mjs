@@ -18,3 +18,17 @@ assert.equal(writes.length,4);
 await assert.rejects(reserve('details','client',new Date('2026-12-21T15:00:00Z')),/stale/);
 console.log('Cloud quota tests passed');
 
+for (const [kind,daily,monthly] of [['details',145,4500],['text',30,900]]) {
+  for (const [period,maximum] of [['day-2026-12-21',daily],['month-2026-12',monthly]]) {
+    counts.clear();
+    const key='projects/'+(process.env.WTE_PROJECT||'test')+'/databases/(default)/documents/quota/'+kind+'-'+period;
+    counts.set(key,maximum-1);
+    await reserve(kind,'first',now);
+    await assert.rejects(reserve(kind,'second',now),/Quota exhausted/);
+    assert.equal(counts.get(key),maximum);
+  }
+}
+counts.clear();
+for(let i=0;i<30;i++) await reserve(i%2?'text':'details','shared',new Date(+now+Math.floor(i/6)*60000));
+await assert.rejects(reserve('text','shared',new Date(+now+360000)),/Quota exhausted/);
+console.log('Global day/month and shared IP daily limits passed');
