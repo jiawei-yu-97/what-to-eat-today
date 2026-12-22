@@ -30,7 +30,14 @@ function validUsageGrant(value,ip,time) {
     timingSafeEqual(digest(signature),digest(signUsageGrant(ip,expires)));
 }
 const validKeys = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
-let minute=0, attempts=0;
+const requestRates=new Map();
+function checkRequestRate(group) {
+  const minute=Math.floor(Date.now()/60000);
+  const previous=requestRates.get(group);
+  const attempts=previous?.minute===minute ? previous.attempts+1 : 1;
+  requestRates.set(group,{minute,attempts});
+  if (attempts>5) throw new QuotaError('rate');
+}
 const server = http.createServer(async (req,res)=>{
   const send=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin'});res.end(JSON.stringify(value));};
   if (req.headers.origin!==origin) return send(403,{error:'Forbidden'});
@@ -40,9 +47,6 @@ const server = http.createServer(async (req,res)=>{
   try {
     let raw=''; for await (const chunk of req) {raw+=chunk;if(raw.length>8192) throw Error('Too large');}
     const body=JSON.parse(raw);
-    const bucket=Math.floor(Date.now()/60000);
-    if (minute!==bucket) {minute=bucket;attempts=0;}
-    if (++attempts>5) throw new QuotaError('rate');
     const ip=(req.headers['x-forwarded-for']||'').split(',').map(x=>x.trim()).filter(Boolean).at(-1);
     if (!ip || ip.length>128) throw Error('Missing client address');
     const date = new Date();
@@ -58,9 +62,10 @@ const server = http.createServer(async (req,res)=>{
         if (!validUsageGrant(req.headers['x-usage-grant'],ip,date.getTime())) return send(401,{error:'Usage session expired'});
         return send(200,await cachedMonthlyUsage(date));
       }
+      checkRequestRate(action==='usage'?'usage-login':'app');
       if (!validKeys(body,['password']) || typeof body.password !== 'string' || !body.password || body.password.length>128)
         return send(400,{error:'Invalid password input'});
-      if (!await verifyHuman(req.headers['x-recaptcha-token'],action,ip)) throw Error('Verification rejected');
+      if (action==='unlock' && !await verifyHuman(req.headers['x-recaptcha-token'],action,ip)) throw Error('Verification rejected');
       const correct=timingSafeEqual(passwordVerifier(action,body.password),verifier);
       if (action==='usage') {
         await checkUsagePasswordAttempt(ip,correct,date);
@@ -72,6 +77,7 @@ const server = http.createServer(async (req,res)=>{
       if (!correct) return send(401,{error:'Incorrect password'});
       return send(200,{day,grant:signGrant(ip,day)});
     }
+    checkRequestRate('app');
     if (grant && !unlocked) return send(401,{error:'Unlock expired'});
     let verified=false;
     const claim=async kind=>{

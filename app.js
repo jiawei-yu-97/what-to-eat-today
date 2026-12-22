@@ -183,6 +183,7 @@ fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json()
       if (response.status===429) {
         const {error}=await response.json().catch(()=>({}));
         if (error==='usage-password-day') throw Error('Five incorrect attempts today. Try again after midnight Pacific time.');
+        if (error==='rate') throw Error('Too many login attempts this minute. Try again in about a minute.');
         throw Error('Too many requests. Try again later.');
       }
       if (!response.ok) throw Error('Usage is unavailable. Please try again later.');
@@ -218,8 +219,7 @@ fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json()
     submit.disabled=true; message.textContent='Checking password…'; output.replaceChildren();
     try {
       const value=password.value; password.value='';
-      const token=await captchaToken('usage');
-      await loadUsage({password:value},{'X-Recaptcha-Token':token},true);
+      await loadUsage({password:value},{},true);
     } catch (error) { if (panel.open) message.textContent=error.message || 'Usage is unavailable. Please try again later.'; }
     finally { submit.disabled=false; }
   };

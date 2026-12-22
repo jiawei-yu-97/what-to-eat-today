@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {createHmac} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {cachedMonthlyUsage,checkUsagePasswordAttempt,monthlyUsage,reserve,verifyHuman} from './cloud-quota.mjs';
 const counts = new Map();
 const documents = new Map();
@@ -149,7 +149,12 @@ async function usageRequest(body,header={},ip='test-ip') {
   await handler(req,{writeHead(status){response.status=status;},end(payload){response.body=JSON.parse(payload);}});
   return response;
 }
-const login=await usageRequest({password:testPassword},{'x-recaptcha-token':'x'.repeat(100)});
+// An exhausted restaurant verification allowance must never block usage login.
+counts.set('projects/test/databases/(default)/documents/quota/verification-day-'+
+  new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles'}).format(new Date())+'-'+
+  createHash('sha256').update('test-ip').digest('hex'),15);
+await assert.rejects(reserve('captcha','test-ip'),{scope:'client-day'});
+const login=await usageRequest({password:testPassword});
 assert.equal(login.status,200);
 assert.ok(Date.parse(login.body.expiresAt)-Date.now()>29*60_000);
 const grantHeader={'x-usage-grant':login.body.grant};
@@ -160,5 +165,9 @@ assert.equal(await usageRequest({},grantHeader,'different-ip').then(r=>r.status)
 const past=Date.now()-1000;
 const signature=createHmac('sha256',key).update(JSON.stringify(['usage-session','test-ip',past,usageVerifier])).digest('base64url');
 assert.equal(await usageRequest({}, {'x-usage-grant':past+'.'+signature}).then(r=>r.status),401);
-assert.equal(assessments,1);
+for (let i=0;i<10;i++) assert.equal((await usageRequest({},grantHeader)).status,200);
+for (let i=0;i<4;i++) assert.equal((await usageRequest({password:testPassword})).status,200);
+assert.equal((await usageRequest({password:testPassword})).status,429);
+assert.equal((await usageRequest({},grantHeader)).status,200);
+assert.equal(assessments,0);
 console.log('Usage route issues 30-minute grants and rejects expired or different-IP grants');
