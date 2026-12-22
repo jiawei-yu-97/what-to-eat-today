@@ -7,6 +7,8 @@ await check("test","fake",async()=>page(899));
 await assert.rejects(check("test","fake",async url=>url.searchParams.has("pageToken")?page(1):page(899,"next")),/ceiling/);
 await assert.rejects(check("test","fake",async()=>({ok:true,json:async()=>({})})),/unverified/);
 await assert.rejects(check("test",""),/identity/);
+assert.equal((await check("test","fake",async()=>page(900),new Date(),false)).text,900);
+assert.equal((await check("test","fake",async()=>({ok:true,json:async()=>({})}),new Date(),false)).text,0);
 console.log("Monitoring threshold and missing-data tests passed.");
 
 for(const [kind,method,limit] of [['details','GetPlace',4500],['nearby','SearchNearby',900],['aggregate','ComputeInsights',4500]]) {

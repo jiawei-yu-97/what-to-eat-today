@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { checkUsage } from './quota.mjs';
+import { check, MONTHLY_PLACES_LIMITS } from './check-usage.mjs';
 const project=process.env.WTE_PROJECT || 'test';
 let verified=0;
 const base = 'https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents';
@@ -16,18 +17,25 @@ async function call(path, options={}) {
   return r.json();
 }
 export const pacificDay = date => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles'}).format(date);
+const CAPTCHA_MONTHLY_LIMIT=6000;
+export class QuotaError extends Error {
+  constructor(scope) { super('Quota exhausted'); this.scope=scope; }
+}
 export async function reserve(kind, ip, date = new Date(), unlocked = false) {
-  if(date.getTime() < verified || date.getTime()-verified>=60000){await checkUsage(date);verified=date.getTime();}
+  if ((kind==='details'||kind==='text') && (date.getTime() < verified || date.getTime()-verified>=60000)) {
+    await checkUsage(date); verified=date.getTime();
+  }
   const day = pacificDay(date);
   const hash = createHash('sha256').update(ip).digest('hex');
   const minute = Math.floor(date.getTime()/60000);
-  const scope=kind==='captcha'?'verification':kind==='unlock'?'unlock-ip':'ip';
+  const scope=kind==='captcha'?'verification':(['unlock','usage'].includes(kind)?kind+'-ip':'ip');
   const names = [`quota/${kind}-day-${day}`,`quota/${kind}-month-${day.slice(0,7)}`,`quota/${scope}-day-${day}-${hash}`,`quota/${scope}-minute-${minute}-${hash}`];
   const limits = {
-    captcha: [200,6000,unlocked?75:15,3],
+    captcha: [200,CAPTCHA_MONTHLY_LIMIT,unlocked?75:15,unlocked?8:3],
     unlock: [50,500,5,2],
-    details: [145,4500,unlocked?75:30,6],
-    text: [30,900,unlocked?75:30,6]
+    usage: [20,200,5,2],
+    details: [145,MONTHLY_PLACES_LIMITS.details,unlocked?75:30,unlocked?15:6],
+    text: [30,MONTHLY_PLACES_LIMITS.text,unlocked?75:30,unlocked?15:6]
   }[kind];
   for (let attempt=0; attempt<2; attempt++) {
     const tx = await call(':beginTransaction',{method:'POST',body:'{}'});
@@ -37,17 +45,18 @@ export async function reserve(kind, ip, date = new Date(), unlocked = false) {
       if (names.some(n=>!byName.has(root+'/'+n))) throw Error('Incomplete read');
       const writes = names.map((n,i)=>{
         const doc = byName.get(root+'/'+n), count=doc ? Number(doc.fields?.count?.integerValue) : 0;
-        if (!Number.isSafeInteger(count) || count < 0 || count >= limits[i]) throw Error('Quota exhausted');
+        if (!Number.isSafeInteger(count) || count < 0) throw Error('Invalid quota counter');
+        if (count >= limits[i]) throw new QuotaError(['project-day','project-month','client-day','rate'][i]);
         return {update:{name:root+'/'+n,fields:{count:{integerValue:String(count+1)}}}};
       });
       await call(':commit',{method:'POST',body:JSON.stringify({transaction:tx.transaction,writes})});
       return;
-    } catch(e) { await call(':rollback',{method:'POST',body:JSON.stringify({transaction:tx.transaction})}).catch(()=>{}); if (e.message==='Quota exhausted' || attempt===1) throw e; }
+    } catch(e) { await call(':rollback',{method:'POST',body:JSON.stringify({transaction:tx.transaction})}).catch(()=>{}); if (e instanceof QuotaError || attempt===1) throw e; }
   }
 }
 
 export async function verifyHuman(value,action,ip,siteKey=process.env.WTE_SITE_KEY,claim=reserve) {
-  if (!siteKey || !['details','filter','unlock'].includes(action) || typeof value!=='string' ||
+  if (!siteKey || !['details','filter','unlock','usage'].includes(action) || typeof value!=='string' ||
       value.length<40 || value.length>12000 || /[\s,]/.test(value)) return false;
   await claim('captcha',ip);
   const access=await token();
@@ -60,4 +69,21 @@ export async function verifyHuman(value,action,ip,siteKey=process.env.WTE_SITE_K
   const {tokenProperties:t,riskAnalysis:risk}=await r.json();
   return t?.valid===true && t.hostname==='jiawei-yu-97.github.io' && t.action===action &&
     Number.isFinite(risk?.score) && risk.score>=0.5 && risk.score<=1;
+}
+
+export async function monthlyUsage(date = new Date()) {
+  const month=pacificDay(date).slice(0,7);
+  const name=root+'/quota/captcha-month-'+month;
+  const [counts, captcha]=await Promise.all([
+    check(project,await token(),fetch,date,false),
+    call(':batchGet',{method:'POST',body:JSON.stringify({documents:[name]})})
+  ]);
+  const record=captcha.find(row=>row.found?.name===name || row.missing===name);
+  const assessments=record?.missing ? 0 : Number(record?.found?.fields?.count?.integerValue);
+  if (!Number.isSafeInteger(assessments) || assessments<0) throw Error('Invalid verification count');
+  const rows=[
+    ['Text Search','text'], ['Place Details','details'], ['Nearby Search','nearby'], ['Places Aggregate','aggregate']
+  ].map(([label,key])=>({label,used:counts[key],limit:MONTHLY_PLACES_LIMITS[key]}));
+  rows.push({label:'reCAPTCHA assessments',used:assessments,limit:CAPTCHA_MONTHLY_LIMIT});
+  return {month,rows:rows.map(row=>({...row,remaining:Math.max(0,row.limit-row.used)}))};
 }

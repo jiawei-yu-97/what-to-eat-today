@@ -1,11 +1,12 @@
 import { pathToFileURL } from "node:url";
+export const MONTHLY_PLACES_LIMITS = {text:900,details:4500,nearby:900,aggregate:4500};
 export function startOfMonth(now) {
   const month = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Los_Angeles"}).format(now).slice(0,7);
   const noon = new Date(month + "-01T12:00:00Z");
   const hour = Number(new Intl.DateTimeFormat("en-GB",{hour:"2-digit",timeZone:"America/Los_Angeles"}).format(noon));
   return new Date(noon.getTime() - hour*3600000).toISOString();
 }
-export async function check(project, token, request=fetch, now=new Date()) {
+export async function check(project, token, request=fetch, now=new Date(), enforce=true) {
   if (!project || !token) throw Error("Missing read-only monitoring identity");
   const url = new URL("https://monitoring.googleapis.com/v3/projects/" + encodeURIComponent(project) + "/timeSeries");
   url.search = new URLSearchParams({
@@ -37,13 +38,13 @@ export async function check(project, token, request=fetch, now=new Date()) {
         if(!Number.isSafeInteger(n) || n < 0) throw Error("Invalid request count");
         observed = true;
         counts[kind] += n;
-        if(counts[kind] >= ({text:900,details:4500,nearby:900,aggregate:4500})[kind]) throw Error("Monthly request ceiling reached. Pause searches.");
+        if(enforce && counts[kind] >= MONTHLY_PLACES_LIMITS[kind]) throw Error("Monthly request ceiling reached. Pause searches.");
       }
     }
     if(!page.nextPageToken) break;
     url.searchParams.set("pageToken",page.nextPageToken);
   } while(true);
-  if(!observed) throw Error("No monitoring samples. Usage unverified.");
+  if(enforce && !observed) throw Error("No monitoring samples. Usage unverified.");
   return counts;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

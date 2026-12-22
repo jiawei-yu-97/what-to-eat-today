@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import {reserve,verifyHuman} from './cloud-quota.mjs';
+import {monthlyUsage,reserve,verifyHuman} from './cloud-quota.mjs';
 const counts = new Map();
 let writes = [];
 globalThis.fetch = async (url, options={}) => {
+  url=String(url);
   if (url.startsWith('http://metadata.')) return {ok:true,json:async()=>({access_token:'test'})};
   if (url.startsWith('https://api.github.com/')) return {ok:true,json:async()=>({workflow_runs:[{status:'completed',conclusion:'success',head_branch:'main',updated_at:'2026-12-21T12:00:00Z'}]})};
+  if (url.startsWith('https://monitoring.googleapis.com/')) return {ok:true,json:async()=>({timeSeries:[{resource:{labels:{service:'places.googleapis.com',method:'SearchText'}},points:[{value:{int64Value:'125'}}]}]})};
   const body=JSON.parse(options.body);
   if (url.endsWith(':beginTransaction')) return {ok:true,json:async()=>({transaction:'tx'})};
   if (url.endsWith(':batchGet')) return {ok:true,json:async()=>body.documents.map(name=>counts.has(name)?{found:{name,fields:{count:{integerValue:String(counts.get(name))},until:{integerValue:String(Date.now()+10000)}}}}:{missing:name})};
@@ -34,13 +36,19 @@ await assert.rejects(reserve('text','shared',new Date(+now+360000)),/Quota exhau
 console.log('Global day/month and shared IP daily limits passed');
 
 counts.clear();
-for(let i=0;i<75;i++) await reserve('details','unlocked',new Date(+now+Math.floor(i/6)*60000),true);
-await assert.rejects(reserve('details','unlocked',new Date(+now+13*60000),true),/Quota exhausted/);
+for(let i=0;i<16;i++) await reserve('details','unlocked',new Date(+now+Math.floor(i/15)*60000),true);
+counts.clear();
+for(let i=0;i<75;i++) await reserve('details','unlocked',new Date(+now+Math.floor(i/15)*60000),true);
+await assert.rejects(reserve('details','unlocked',new Date(+now+5*60000),true),{scope:'client-day'});
 counts.clear();
 for(let i=0;i<5;i++) await reserve('unlock','unlocked',new Date(+now+i*60000));
 await assert.rejects(reserve('unlock','unlocked',new Date(+now+5*60000)),/Quota exhausted/);
 assert.equal(counts.has('projects/'+(process.env.WTE_PROJECT||'test')+'/databases/(default)/documents/quota/details-day-2026-12-21'),false);
-console.log('Unlocked IP cap and separate password attempt limit passed');
+const report=await monthlyUsage(now);
+assert.equal(report.month,'2026-12');
+assert.deepEqual(report.rows[0],{label:'Text Search',used:125,limit:900,remaining:775});
+assert.equal(report.rows.length,5);
+console.log('Unlocked cap, separate password attempt limit and usage report passed');
 
 const metadata=globalThis.fetch;
 let result, calls=0;

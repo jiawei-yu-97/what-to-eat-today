@@ -46,12 +46,29 @@ async function call(path, body) {
     if (q.used+3>(grant ? UNLOCKED_LIMIT : STANDARD_LIMIT)) throw Error('Daily Google request limit reached.');
     q.used+=3; q.last=Date.now(); localStorage.setItem(KEY,JSON.stringify(q)); showQuota();
     const response=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json',...(token ? {'X-Recaptcha-Token':token} : {}),...(grant ? {'X-Quota-Grant':grant} : {})},signal:AbortSignal.timeout(45000),body:JSON.stringify(body)});
+    const refund = () => {
+      localStorage.setItem(KEY,JSON.stringify({...q,used:q.used-3}));
+      showQuota();
+    };
     if (response.status===401 && grant) {
       if (readGrant()===grant) localStorage.removeItem(GRANT_KEY);
-      showQuota();
+      refund();
       throw Error('Extra picks expired. Unlock again to continue.');
     }
-    if(response.status===429) throw Error('Request limit reached. Try later or clear filters.'); if (!response.ok) throw Error('Google request unavailable.'); const rows=await response.json(); if (!Array.isArray(rows)) throw Error('Invalid response.'); return rows;
+    if (response.status===429) {
+      const limit=await response.json().catch(()=>({}));
+      if (limit.placesReserved===0) refund();
+      const messages={
+        rate:'Too many requests this minute. Try again in about a minute.',
+        'client-day':'Your daily limit has been reached. Try after midnight Pacific time.',
+        'project-day':'The project’s daily limit has been reached. Try after midnight Pacific time.',
+        'project-month':'The project’s monthly limit has been reached.',
+        google:'Google Places is limiting requests right now. Try again later.'
+      };
+      throw Error(messages[limit.error] || 'Requests are limited right now. Try again later.');
+    }
+    if (!response.ok) throw Error('Google request unavailable.');
+    const rows=await response.json(); if (!Array.isArray(rows)) throw Error('Invalid response.'); return rows;
   });
 }
 window.addEventListener('storage',showQuota); showQuota();
@@ -115,3 +132,33 @@ pick.onclick=async()=>{
   } catch(e) {status.textContent=e.message;} finally {el('again').disabled=false;city.disabled=el('more').disabled=false;pick.disabled=false;}
 };
 fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{places=Array.isArray(data)?data:data.places;update();}).catch(()=>{status.textContent='Places are unavailable right now. Please try again later.';});
+// Monthly usage has its own password and does not store credentials.
+{
+  const panel=el('usage-dialog'), form=el('usage-form'), password=el('usage-password'), message=el('usage-status'), output=el('usage-results'), submit=el('usage-submit'), open=el('usage-open');
+  document.querySelector('footer').append(' ',open);
+  open.hidden=LOCAL;
+  open.onclick=()=>{ message.textContent=''; output.replaceChildren(); panel.showModal(); password.focus(); };
+  el('usage-close').onclick=()=>panel.close();
+  panel.addEventListener('close',()=>{ password.value=''; output.replaceChildren(); message.textContent=''; });
+  form.onsubmit=async event=>{
+    event.preventDefault(); if (submit.disabled) return;
+    submit.disabled=true; message.textContent='Loading usage…'; output.replaceChildren();
+    try {
+      const payload=JSON.stringify({password:password.value}); password.value='';
+      const token=await captchaToken('usage');
+      const response=await fetch(API+'/usage',{method:'POST',headers:{'Content-Type':'application/json','X-Recaptcha-Token':token},signal:AbortSignal.timeout(20000),body:payload});
+      if (response.status===401) throw Error('That password didn’t match.');
+      if (response.status===403) throw Error('Security verification failed. Please try again.');
+      if (response.status===429) throw Error('Too many requests. Try again later.');
+      if (!response.ok) throw Error('Usage is unavailable. Please try again later.');
+      const data=await response.json();
+      if (!/^\d{4}-\d{2}$/.test(data.month) || !Array.isArray(data.rows) || !data.rows.every(row=>typeof row.label==='string' && ['used','limit','remaining'].every(key=>Number.isFinite(row[key])))) throw Error('Usage is unavailable. Please try again later.');
+      if (!panel.open) return;
+      const heading=document.createElement('h3'); heading.textContent=data.month; output.append(heading);
+      const list=document.createElement('ul');
+      for (const row of data.rows) { const item=document.createElement('li'); item.textContent=`${row.label}: ${row.used} used of ${row.limit}; ${row.remaining} remaining`; list.append(item); }
+      output.append(list); message.textContent='';
+    } catch (error) { if (panel.open) message.textContent=error.message || 'Usage is unavailable. Please try again later.'; }
+    finally { submit.disabled=false; }
+  };
+}
