@@ -23,6 +23,8 @@ jobs:
           node --check app.js
           node --check scripts/serve.mjs
           node scripts/test-usage.mjs
+          node scripts/test-browser-limit.mjs
+          node scripts/cloud-test.mjs
           node scripts/test-details.mjs
           node scripts/test-expand.mjs
           node --check scripts/rebuild.mjs

@@ -1,6 +1,6 @@
 # What to eat today
 
-Pages draws three named restaurants from named.json, an independent OpenStreetMap snapshot (© OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)). Missing street addresses fall back to the city. Google ratings and operating status do not apply to this list. The optional Google list contains IDs and cities only. Neither public mode calls Places.
+Pages draws three IDs from the Google shortlist. The Cloud Run proxy requests current names, categories and addresses. Filtered searches are intersected with the shortlist. Browser reservations use Pacific days, 15 units per day, 3 per draw or 6 with filters. No Google key is shipped to the browser.
 
 ## Local use
 
@@ -8,7 +8,7 @@ Use Node 24 from the repository root. Run `node scripts/build-pages.mjs` then `n
 
 Run `node scripts/expand.mjs` with protected Aggregate access to rebuild the city ID list. The script checks all region counts before replacing the file. It includes operational restaurants rated 3.5 or higher, excludes cafe, coffee_shop and fast_food_restaurant tags and imposes no review minimum. The separate `node scripts/search.mjs --three-cities` search only updates the optional local coordinate cache. The ignored cache holds id, searchCity and latlon with a file-level timestamp. Run `node scripts/purge-cache.mjs` to remove expired data. Keep coordinates out of Git and delete within 30 days. Review [Google terms](https://cloud.google.com/maps-platform/terms/maps-service-terms).
 
-Each page requires a recent successful hourly monitor and a local daily and monthly reservation. Text Search is limited to 900 monthly on this machine. The monitor checks project request counts, including errors, and cannot enforce a billing-account spending cap. Live requests can incur charges. GitHub Pages has no access to the private service or Google credentials.
+Cloud Run requires a fresh successful usage workflow and Firestore transactions. Daily/monthly ceilings are 145/4500 for details and 30/900 for search. Per IP the combined ceiling is 6 per minute and 30 per day. These limits do not cap the billing account. Local CLI tools use separate reservations. Refresh the container when changing shortlist.json.
 
 ## Verification
 
