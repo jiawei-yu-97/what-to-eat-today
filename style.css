@@ -20,6 +20,7 @@ button,select{font:inherit;color:inherit;cursor:pointer;border:2px solid;border-
 button:hover:not(:disabled),#results a:hover{transform:translateY(-3px);box-shadow:0 4px var(--ink)}
 button:active:not(:disabled){transform:translateY(2px);box-shadow:none}
 button:disabled{opacity:.6;cursor:wait}
+#cities{margin-top:clamp(24px,3.5vh,36px)}
 #cities button{font-size:clamp(13px,1.14vw,16px);padding:12px 0;flex:auto}
 [aria-pressed=true],#done{background:var(--ink);color:white;border-color:var(--ink)}
 #pick,#again{background:var(--gold);box-shadow:0 5px var(--ink);border:2.5px solid;padding:16px 26px}
@@ -57,10 +58,12 @@ strong{font-size:23px;line-height:1.12;letter-spacing:-.04em}
 #again{display:block;margin:auto}
 .maps-attribution{text-align:center;margin-top:18px;font-size:12px}
 #drawer{margin:0;width:min(94%,420px);max-height:100dvh;height:100dvh;border-radius:0 24px 24px 0}
-#drawer label{display:flex;gap:8px;align-items:center;margin:12px 0}
+#drawer label{display:flex;gap:8px;align-items:center;margin:8px 0}
 #drawer select{margin-left:auto}
+#drawer h3{margin:16px 0 10px}
 #cuisines{display:grid;grid-template-columns:1fr 1fr;margin-bottom:18px}
 .cuisine-actions,.filter-actions{display:flex;gap:10px;justify-content:space-between}
+.cuisine-actions{justify-content:flex-start}
 .cuisine-actions button{font-size:13px;padding:8px 12px}
 #drawer form{display:flex;flex-direction:column;min-height:100%}
 .filter-actions{margin-top:auto;padding-top:18px}
