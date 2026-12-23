@@ -95,13 +95,22 @@ unlockForm.onsubmit=async event=>{
   try {
     const payload=JSON.stringify({password:passwordInput.value});
     passwordInput.value='';
-    const token=await captchaToken('unlock');
+
     const response=await fetch(API+'/unlock',{
-      method:'POST', headers:{'Content-Type':'application/json','X-Recaptcha-Token':token},
+      method:'POST', headers:{'Content-Type':'application/json'},
       signal:AbortSignal.timeout(20000), body:payload
     });
     if (response.status===401) throw Error('That password didn’t match.');
-    if (response.status===429) throw Error('Too many requests. Try again later.');
+    if (response.status===429) {
+      const {error}=await response.json().catch(()=>({}));
+      const messages={
+        'client-day':'Five incorrect attempts today. Try after midnight Pacific time.',
+        'project-day':'Daily unlock attempts exhausted. Try after midnight Pacific time.',
+        'project-month':'Monthly unlock attempts exhausted. Try next month.',
+        rate:'Unlock attempts are limited this minute. Try again in a minute.'
+      };
+      throw Error(messages[error] || 'Unlock temporarily unavailable. Please try again later.');
+    }
     if (!response.ok) throw Error('Couldn’t unlock extra picks. Please try again.');
     const access=await response.json();
     if (access.day!==day() || !/^[\w-]{43}$/.test(access.grant)) throw Error('Couldn’t unlock extra picks. Please try again.');

@@ -62,10 +62,10 @@ const server = http.createServer(async (req,res)=>{
         if (!validUsageGrant(req.headers['x-usage-grant'],ip,date.getTime())) return send(401,{error:'Usage session expired'});
         return send(200,await cachedMonthlyUsage(date));
       }
-      checkRequestRate(action==='usage'?'usage-login':'app');
+      checkRequestRate(action+'-login');
       if (!validKeys(body,['password']) || typeof body.password !== 'string' || !body.password || body.password.length>128)
         return send(400,{error:'Invalid password input'});
-      if (action==='unlock' && !await verifyHuman(req.headers['x-recaptcha-token'],action,ip)) throw Error('Verification rejected');
+
       const correct=timingSafeEqual(passwordVerifier(action,body.password),verifier);
       if (action==='usage') {
         await checkUsagePasswordAttempt(ip,correct,date);
@@ -73,7 +73,7 @@ const server = http.createServer(async (req,res)=>{
         const report=await cachedMonthlyUsage(date), expires=Date.now()+usageSessionMs;
         return send(200,{...report,grant:expires+'.'+signUsageGrant(ip,expires),expiresAt:new Date(expires).toISOString()});
       }
-      await reserve('unlock',ip,date);
+      await reserve('unlock',ip,date,false,correct);
       if (!correct) return send(401,{error:'Incorrect password'});
       return send(200,{day,grant:signGrant(ip,day)});
     }

@@ -142,7 +142,8 @@ console.log('Verification identity, action, score and cap passed');
 
 const key=Buffer.alloc(32,7), testPassword='synthetic-test-password';
 const usageVerifier=createHmac('sha256',key).update('password:usage:'+testPassword).digest('base64');
-process.env.WTE_QUOTA_UNLOCK=JSON.stringify({signingKey:key.toString('base64'),usageVerifier});
+const unlockVerifier=createHmac('sha256',key).update('password:unlock:'+testPassword).digest('base64');
+process.env.WTE_QUOTA_UNLOCK=JSON.stringify({signingKey:key.toString('base64'),usageVerifier,unlockVerifier});
 process.env.WTE_SITE_KEY='public-test';
 let handler, assessments=0;
 http.createServer=fn=>{handler=fn;return {listen(){}};};
@@ -152,8 +153,8 @@ globalThis.fetch=async (url,options)=>{
   return {ok:true,json:async()=>({tokenProperties:{...t,action:'usage'},riskAnalysis:{score:0.9}})};
 };
 await import('./cloud-server.mjs');
-async function usageRequest(body,header={},ip='test-ip') {
-  const req={url:'/usage',method:'POST',headers:{
+async function usageRequest(body,header={},ip='test-ip',url='/usage') {
+  const req={url,method:'POST',headers:{
     origin:'https://jiawei-yu-97.github.io','content-type':'application/json','x-forwarded-for':ip,...header
   },async *[Symbol.asyncIterator](){yield JSON.stringify(body);}};
   const response={};
@@ -165,6 +166,11 @@ counts.set('projects/test/databases/(default)/documents/quota/verification-day-'
   new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles'}).format(new Date())+'-'+
   createHash('sha256').update('test-ip').digest('hex'),15);
 await assert.rejects(reserve('captcha','test-ip'),{scope:'client-day'});
+for(let i=0;i<3;i++) {
+  const unlocked=await usageRequest({password:testPassword},{},'test-ip','/unlock');
+  assert.equal(unlocked.status,200);
+  assert.match(unlocked.body.grant,/^[\w-]{43}$/);
+}
 const login=await usageRequest({password:testPassword});
 assert.equal(login.status,200);
 assert.ok(Date.parse(login.body.expiresAt)-Date.now()>29*60_000);

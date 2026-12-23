@@ -21,7 +21,7 @@ const CAPTCHA_MONTHLY_LIMIT=6000;
 export class QuotaError extends Error {
   constructor(scope) { super('Quota exhausted'); this.scope=scope; }
 }
-export async function reserve(kind, ip, date = new Date(), unlocked = false) {
+export async function reserve(kind, ip, date = new Date(), unlocked = false, validUnlock = false) {
   if ((kind==='details'||kind==='text') && (date.getTime() < verified || date.getTime()-verified>=60000)) {
     try {
       await checkUsage(date);
@@ -38,8 +38,8 @@ export async function reserve(kind, ip, date = new Date(), unlocked = false) {
   const day = pacificDay(date);
   const hash = createHash('sha256').update(ip).digest('hex');
   const minute = Math.floor(date.getTime()/60000);
-  const scope=kind==='captcha'?'verification':(kind==='unlock'?'unlock-ip':'ip');
-  const names = [`quota/${kind}-day-${day}`,`quota/${kind}-month-${day.slice(0,7)}`,`quota/${scope}-day-${day}-${hash}`,`quota/${scope}-minute-${minute}-${hash}`];
+  const scope=kind==='captcha'?'verification':(kind==='unlock'?'unlock-failed-ip':'ip');
+  const names = [`quota/${kind==='unlock'?'unlock-failed':kind}-day-${day}`,`quota/${kind==='unlock'?'unlock-failed':kind}-month-${day.slice(0,7)}`,`quota/${scope}-day-${day}-${hash}`,`quota/${scope}-minute-${minute}-${hash}`];
   const limits = {
     captcha: [200,CAPTCHA_MONTHLY_LIMIT,unlocked?75:15,unlocked?8:3],
     unlock: [50,500,5,2],
@@ -58,6 +58,10 @@ export async function reserve(kind, ip, date = new Date(), unlocked = false) {
         if (count >= limits[i]) throw new QuotaError(['project-day','project-month','client-day','rate'][i]);
         return {update:{name:root+'/'+n,fields:{count:{integerValue:String(count+1)}}}};
       });
+      if (kind==='unlock' && validUnlock) {
+        await call(':rollback',{method:'POST',body:JSON.stringify({transaction:tx.transaction})});
+        return;
+      }
       await call(':commit',{method:'POST',body:JSON.stringify({transaction:tx.transaction,writes})});
       return;
     } catch(e) { await call(':rollback',{method:'POST',body:JSON.stringify({transaction:tx.transaction})}).catch(()=>{}); if (e instanceof QuotaError || attempt===1) throw e; }
