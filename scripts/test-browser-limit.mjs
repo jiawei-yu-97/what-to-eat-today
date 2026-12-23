@@ -32,6 +32,10 @@ store.set('wte-quota-grant',JSON.stringify({day:'2026-12-22',grant:'a'.repeat(43
 assert.equal(dailyLimit(),75);
 responseOverride=()=>({status:429,ok:false,json:async()=>({error:'rate',placesReserved:0})});
 await assert.rejects(premium('/details',{}),/this minute/);
+const beforeFailure=store.get('wte-google-quota-v1');
+responseOverride=()=>({status:503,ok:false,json:async()=>({error:'usage-unavailable',placesReserved:0})});
+await assert.rejects(premium('/details',{}),/Usage verification/);
+assert.equal(JSON.parse(store.get('wte-google-quota-v1')).used,JSON.parse(beforeFailure).used);
 responseOverride=({headers})=>{
   assert.equal(headers['X-Quota-Grant'],'a'.repeat(43));
   return {ok:true,json:async()=>[]};

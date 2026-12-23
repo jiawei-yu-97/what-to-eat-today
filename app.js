@@ -60,7 +60,7 @@ async function call(path, body) {
       refund();
       throw Error('Extra picks expired. Unlock again to continue.');
     }
-    if (response.status===429) {
+    if (!response.ok) {
       const limit=await response.json().catch(()=>({}));
       if (limit.placesReserved===0) refund();
       const messages={
@@ -68,11 +68,11 @@ async function call(path, body) {
         'client-day':'Your daily limit has been reached. Try after midnight Pacific time.',
         'project-day':'The project’s daily limit has been reached. Try after midnight Pacific time.',
         'project-month':'The project’s monthly limit has been reached.',
-        google:'Google Places is limiting requests right now. Try again later.'
+        google:'Google Places is limiting requests right now. Try again later.',
+        'usage-unavailable':'Usage verification is temporarily unavailable. Please try again later.'
       };
-      throw Error(messages[limit.error] || 'Requests are limited right now. Try again later.');
+      throw Error(messages[limit.error] || (response.status===429 ? 'Requests are limited right now. Try again later.' : 'Google request unavailable.'));
     }
-    if (!response.ok) throw Error('Google request unavailable.');
     const rows=await response.json(); if (!Array.isArray(rows)) throw Error('Invalid response.'); return rows;
   });
 }
@@ -131,9 +131,9 @@ pick.onclick=async()=>{
     for(let i=rows.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[rows[i],rows[j]]=[rows[j],rows[i]];}
     if(rows.length<3) {status.textContent='Fewer than three matches. Try wider filters.';return;}
     const fresh=rows.filter(row=>!last.has(row.id)), chosen=fresh.length>=3?fresh.slice(0, 3):rows.slice(0, 3); last=new Set(chosen.map(row=>row.id));
-    const render=details=>{results.replaceChildren(); chosen.forEach((row,i)=>{const detail=details.find(d=>d.id===row.id), a=document.createElement('a');a.href='https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:'restaurant',query_place_id:row.id});a.target='_blank';a.rel='noopener noreferrer';const number=document.createElement('span');number.className='card-number';number.textContent=`0${i+1}`;const name=document.createElement('strong');name.textContent=detail?.displayName||`Restaurant ${i+1}`;const info=document.createElement('span');info.className='card-info';info.textContent=[detail?.primaryTypeDisplayName,detail?.formattedAddress].filter(Boolean).join(' · ');const link=document.createElement('span');link.className='card-link';link.textContent='Explore on Google Maps ↗';a.append(number,name,info,link);results.append(a);});};
+    const render=details=>{results.replaceChildren(); chosen.forEach((row,i)=>{const detail=details.find(d=>d?.id===row.id), a=document.createElement('a');a.href='https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:'restaurant',query_place_id:row.id});a.target='_blank';a.rel='noopener noreferrer';const number=document.createElement('span');number.className='card-number';number.textContent=`0${i+1}`;const name=document.createElement('strong');name.textContent=detail.displayName;const info=document.createElement('span');info.className='card-info';info.textContent=[detail.primaryTypeDisplayName,detail.formattedAddress].filter(Boolean).join(' · ');const link=document.createElement('span');link.className='card-link';link.textContent='Explore on Google Maps ↗';a.append(number,name,info,link);results.append(a);});};
     el('title').textContent=`Three in ${city.value}!`; const note=dialog.querySelector('.dialog-head p:last-child'); note.textContent='Looking up your picks…';results.innerHTML='<div class="draw-loading" role="status"><span class="loading-bowl" aria-hidden="true">🍜</span><strong>Cooking up your picks</strong><span>Good things take a moment…</span></div>';el('again').disabled=true;dialog.showModal();
-    try { const details=await call('/details',{ids:chosen.map(row=>row.id)}); if(current===generation&&dialog.open){render(details);note.textContent='Open Google Maps to explore each place.';} } catch(e) {if(current===generation) { render([]); note.textContent=e.message+' Open the links below.'; }}
+    try { const details=await call('/details',{ids:chosen.map(row=>row.id)}); if (!chosen.every(row=>{const d=details.find(item=>item?.id===row.id); return typeof d?.displayName==='string' && d.displayName.trim() && typeof d.formattedAddress==='string' && d.formattedAddress.trim();})) throw Error('Restaurant details are incomplete.'); if(current===generation&&dialog.open){render(details);note.textContent='Open Google Maps to explore each place.';} } catch(e) {if(current===generation&&dialog.open) { results.replaceChildren(); note.textContent=(e.message || 'Restaurant details are unavailable.')+' Please try another draw.'; }}
   } catch(e) {status.textContent=e.message;} finally {el('again').disabled=false;city.disabled=el('more').disabled=false;pick.disabled=false;}
 };
 fetch(window.WTE_CONFIG.dataUrl).then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{places=Array.isArray(data)?data:data.places;update();}).catch(()=>{status.textContent='Places are unavailable right now. Please try again later.';});

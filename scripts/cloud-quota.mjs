@@ -23,7 +23,17 @@ export class QuotaError extends Error {
 }
 export async function reserve(kind, ip, date = new Date(), unlocked = false) {
   if ((kind==='details'||kind==='text') && (date.getTime() < verified || date.getTime()-verified>=60000)) {
-    await checkUsage(date); verified=date.getTime();
+    try {
+      await checkUsage(date);
+    } catch {
+      // Scheduled Actions can be delayed. Read live usage before allowing calls.
+      try {
+        await check(project,await token(),fetch,date);
+      } catch {
+        throw Error('Usage check unavailable');
+      }
+    }
+    verified=date.getTime();
   }
   const day = pacificDay(date);
   const hash = createHash('sha256').update(ip).digest('hex');

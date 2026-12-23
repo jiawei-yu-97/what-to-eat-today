@@ -99,7 +99,7 @@ const server = http.createServer(async (req,res)=>{
     if(body.ids.some(id=>!allowed.has(id))) throw Error('Unknown IDs');
     return send(200,await details(body.ids,new Set(body.ids),env,fetch,claim));
   } catch(e) {
-    if(e.message==='Verification rejected') return send(403,{error:'Verification failed'});
+    if(e.message==='Verification rejected') return send(403,{error:'Verification failed',placesReserved});
     if(e instanceof QuotaError) {
       console.info('Quota limit',req.url,e.scope);
       return send(429,{error:e.scope,placesReserved});
@@ -109,7 +109,7 @@ const server = http.createServer(async (req,res)=>{
       return send(429,{error:'google',placesReserved});
     }
     if (/^(Assessment HTTP|Database unavailable|Details HTTP|Usage check|Identity unavailable|Monitoring HTTP)/.test(e.message)) console.error(e.message);
-    return send(503,{error:'Request unavailable'});
+    return send(503,{error:e.message.startsWith('Usage check')?'usage-unavailable':'Request unavailable',placesReserved});
   }
 });
 server.listen(Number(process.env.PORT)||8080,'0.0.0.0');

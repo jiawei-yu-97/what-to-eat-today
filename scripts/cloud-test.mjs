@@ -7,6 +7,7 @@ const documents = new Map();
 let writes = [];
 let runMetricsAvailable=true;
 let placesReports=0;
+let placesCount=125, placesMonitoringAvailable=true;
 globalThis.fetch = async (url, options={}) => {
   url=String(url);
   if (url.startsWith('http://metadata.')) return {ok:true,json:async()=>({access_token:'test'})};
@@ -25,7 +26,8 @@ globalThis.fetch = async (url, options={}) => {
       return {ok:true,json:async()=>({timeSeries:[{points:[{value}]}],nextPageToken})};
     }
     placesReports++;
-    return {ok:true,json:async()=>({timeSeries:[{resource:{labels:{service:'places.googleapis.com',method:'SearchText'}},points:[{value:{int64Value:'125'}}]}]})};
+    if (!placesMonitoringAvailable) return {ok:false,status:503};
+    return {ok:true,json:async()=>({timeSeries:[{resource:{labels:{service:'places.googleapis.com',method:'SearchText'}},points:[{value:{int64Value:String(placesCount)}}]}]})};
   }
   const body=JSON.parse(options.body);
   if (url.endsWith(':beginTransaction')) return {ok:true,json:async()=>({transaction:'tx'})};
@@ -49,7 +51,16 @@ const now=new Date('2026-12-21T12:00:00Z');
 for(let i=0;i<6;i++) await reserve('details','client',now);
 await assert.rejects(reserve('details','client',now),/Quota exhausted/);
 assert.equal(writes.length,4);
-await assert.rejects(reserve('details','client',new Date('2026-12-21T15:00:00Z')),/stale/);
+const staleDate=new Date('2026-12-21T15:00:00Z');
+await reserve('details','client',staleDate);
+assert.equal(placesReports,1);
+await reserve('details','client',new Date(+staleDate+1000));
+assert.equal(placesReports,1);
+placesCount=900;
+await assert.rejects(reserve('details','client',new Date(+staleDate+60000)),/Usage check unavailable/);
+placesCount=125; placesMonitoringAvailable=false;
+await assert.rejects(reserve('details','client',new Date(+staleDate+60000)),/Usage check unavailable/);
+placesMonitoringAvailable=true;
 console.log('Cloud quota tests passed');
 
 for (const [kind,daily,monthly] of [['details',145,4500],['text',30,900],['captcha',200,6000]]) {
